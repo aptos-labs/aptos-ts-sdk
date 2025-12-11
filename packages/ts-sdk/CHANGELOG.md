@@ -6,6 +6,7 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 ## Added
 
+- Add SLH-DSA-SHA2-128s as a supported signature scheme.
 - Type `MoveStructType` as an ABI-friendly struct (`type`, `fields`, optional `genericTypeParams` and `abilities`) instead of an empty placeholder, and accept `{ vec: MoveValue[] }` values and struct field maps on `MoveValue`.
 
 ## Changed
