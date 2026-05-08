@@ -113,9 +113,6 @@ importers:
       '@noble/hashes':
         specifier: 2.4.0
         version: 2.4.0
-      '@noble/post-quantum':
-        specifier: ^0.5.2
-        version: 0.5.4
       '@scure/bip32':
         specifier: ^2.4.0
         version: 2.4.0
@@ -195,6 +192,10 @@ importers:
       vitest:
         specifier: ^5.1.1
         version: 5.1.1(@types/node@22.20.5)(@vitest/browser-playwright@5.1.1)(@vitest/coverage-v8@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+    optionalDependencies:
+      '@noble/post-quantum':
+        specifier: ^0.5.2
+        version: 0.5.4
 
 packages:
 
@@ -6246,12 +6247,14 @@ snapshots:
   '@noble/curves@2.0.1':
     dependencies:
       '@noble/hashes': 2.0.1
+    optional: true
 
   '@noble/curves@2.4.0':
     dependencies:
       '@noble/hashes': 2.4.0
 
-  '@noble/hashes@2.0.1': {}
+  '@noble/hashes@2.0.1':
+    optional: true
 
   '@noble/hashes@2.4.0': {}
 
@@ -6259,6 +6262,7 @@ snapshots:
     dependencies:
       '@noble/curves': 2.0.1
       '@noble/hashes': 2.0.1
+    optional: true
 
   '@noxcturnal/noxcturnal-darwin-arm64@0.1.14':
     optional: true
