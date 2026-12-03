@@ -141,15 +141,13 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.5.4",
     "@scure/bip32": "^2.4.0",
     "@scure/bip39": "^2.4.0",
     "eventemitter3": "^5.0.4",
     "jwt-decode": "^4.0.0",
     "poseidon-lite": "^0.3.0",
     "tree-kill": "^1.2.2"
-  },
-  "optionalDependencies": {
-    "@noble/post-quantum": "0.5.4"
   },
   "devDependencies": {
     "@aptos-labs/aptos-cli": "^3.0.1",
