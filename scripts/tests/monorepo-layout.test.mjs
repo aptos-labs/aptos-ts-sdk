@@ -67,7 +67,7 @@ test("publishable SDKs live under packages", async () => {
 
 test("standalone examples link to the relocated TypeScript SDK", async () => {
   const linkedExamples = ["typescript", "javascript", "web-test"];
-  const fileExamples = ["bun-test", "deno-test"];
+  const fileExamples = ["bun-test"];
 
   for (const example of linkedExamples) {
     const packageJson = await readJson(`examples/${example}/package.json`);

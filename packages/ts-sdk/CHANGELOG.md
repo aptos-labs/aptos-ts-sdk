@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Removed
+
+- Remove the deprecated `examples/deno-test` standalone example and the Deno runtime CI workflow (`.github/workflows/run-deno-tests.yaml` and `.github/actions/run-deno-tests`).
+
 ## Added
 
 - Add SLH-DSA-SHA2-128s as a supported signature scheme (including `AccountUtils` serialization/deserialization and cross-SDK test vectors).
