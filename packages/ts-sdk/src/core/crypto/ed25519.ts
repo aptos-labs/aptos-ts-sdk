@@ -266,7 +266,7 @@ export class Ed25519PublicKey extends AccountPublicKey {
       publicKey.key.data !== null &&
       "length" in publicKey.key.data &&
       publicKey.key?.data?.length === Ed25519PublicKey.LENGTH &&
-      (!("keyType" in publicKey) || publicKey.keyType === undefined)
+      (!("keyType" in publicKey) || publicKey.keyType === undefined || publicKey.keyType === "ed25519")
     );
   }
 }

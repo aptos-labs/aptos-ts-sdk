@@ -10,7 +10,7 @@ import {
 import { KeylessPublicKey } from "../../../src/core/crypto/keyless.js";
 import "../../../src/slh-dsa-sha2-128s.js";
 import { ed25519, longTestTimeout } from "../../unit/helper.js";
-import { getAptosClient } from "../helper.js";
+import { FUND_AMOUNT, getAptosClient } from "../helper.js";
 import {
   createAndFundMultisigAccount,
   createMultisigTransaction,
@@ -52,13 +52,13 @@ describe("transaction simulation", () => {
       contractPublisherAccount,
       singleSignerED25519SenderAccount,
       singleSignerSecp256k1Account,
-      singleSignerSlhDsaAccount,
       legacyED25519SenderAccount,
       multiKeyAccount,
       ...receiverAccounts,
       secondarySignerAccount,
       feePayerAccount,
     ]);
+    await aptos.fundAccount({ accountAddress: singleSignerSlhDsaAccount.accountAddress, amount: FUND_AMOUNT });
     await publishTransferPackage(aptos, contractPublisherAccount);
   }, longTestTimeout);
   describe("Single Sender ED25519", () => {
@@ -955,6 +955,7 @@ describe("transaction simulation", () => {
       });
       const committed = await aptos.waitForTransaction({ transactionHash: pending.hash });
       expect(committed.success).toBeTruthy();
+      // Exact parity locks in intrinsic-size gas accuracy for the 7,856-byte placeholder signature
       expect(Number(simAny.gas_used)).toBe(Number(committed.gas_used));
     });
   });

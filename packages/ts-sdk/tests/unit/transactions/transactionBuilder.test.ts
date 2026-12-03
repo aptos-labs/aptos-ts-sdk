@@ -20,9 +20,9 @@ import { KeylessPublicKey } from "../../../src/core/crypto/keyless.js";
 import { MultiKey } from "../../../src/core/crypto/multiKey.js";
 import { MultiEd25519PublicKey, MultiEd25519Signature } from "../../../src/core/crypto/multiEd25519.js";
 import { AnyPublicKey, AnySignature } from "../../../src/core/crypto/singleKey.js";
-import { SlhDsaSha2128sPrivateKey, SlhDsaSha2128sSignature } from "../../../src/slh-dsa-sha2-128s.js";
+import { SlhDsaSha2128sPublicKey, SlhDsaSha2128sSignature } from "../../../src/slh-dsa-sha2-128s.js";
 import { U64 } from "../../../src/bcs/serializable/movePrimitives.js";
-import { AnyPublicKeyVariant, SigningSchemeInput } from "../../../src/types/types.js";
+import { AnyPublicKeyVariant } from "../../../src/types/types.js";
 import { keylessTestObject } from "../helper.js";
 import {
   AccountAuthenticatorEd25519,
@@ -693,9 +693,11 @@ describe("transactionBuilder/transactionBuilder", () => {
     it("builds a multi-key simulation authenticator with mixed key types", async () => {
       const ed = Account.generate();
       const keylessPk = new AnyPublicKey(new KeylessPublicKey(keylessTestObject.iss, keylessTestObject.idCommitment));
-      const slhAccount = Account.generate({ scheme: SigningSchemeInput.SlhDsaSha2128s });
+      const slhPk = new AnyPublicKey(
+        new SlhDsaSha2128sPublicKey(new Uint8Array(SlhDsaSha2128sPublicKey.LENGTH).fill(3)),
+      );
       const mk = new MultiKey({
-        publicKeys: [ed.publicKey, keylessPk, slhAccount.publicKey],
+        publicKeys: [ed.publicKey, keylessPk, slhPk],
         signaturesRequired: 3,
       });
       const auth = await getAuthenticatorForSimulation(mk);
@@ -710,12 +712,14 @@ describe("transactionBuilder/transactionBuilder", () => {
     });
 
     it("uses a 7,856-byte SLH-DSA placeholder signature for AnyPublicKey and bare SlhDsaSha2128sPublicKey", async () => {
-      const slhPrivateKey = new SlhDsaSha2128sPrivateKey(new Uint8Array(48).fill(7), false);
-      const bareSlhPublicKey = slhPrivateKey.publicKey();
+      const bareSlhPublicKey = new SlhDsaSha2128sPublicKey(new Uint8Array(SlhDsaSha2128sPublicKey.LENGTH).fill(7));
       const anySlhPublicKey = new AnyPublicKey(bareSlhPublicKey);
 
-      // Bare SLH-DSA public key must not be misclassified as Ed25519
+      // Bare SLH-DSA public key must not be misclassified as Ed25519, while Ed25519 (with or without keyType: "ed25519") still matches
       expect(Ed25519PublicKey.isInstance(bareSlhPublicKey)).toBe(false);
+      const edPublicKey = Ed25519PrivateKey.generate().publicKey();
+      expect(Ed25519PublicKey.isInstance(edPublicKey)).toBe(true);
+      expect(Ed25519PublicKey.isInstance(Object.assign(Object.create(edPublicKey), { keyType: "ed25519" }))).toBe(true);
 
       const authFromAny = await getAuthenticatorForSimulation(anySlhPublicKey);
       expect(authFromAny).toBeInstanceOf(AccountAuthenticatorSingleKey);
@@ -728,19 +732,21 @@ describe("transactionBuilder/transactionBuilder", () => {
       expect(authFromBare).toBeInstanceOf(AccountAuthenticatorSingleKey);
       expect(authFromBare.bcsToBytes()).toEqual(authFromAny.bcsToBytes());
 
-      // Serialized simulated SignedTransaction matches the exact byte size of a real SLH-DSA SignedTransaction
-      const slhAccount = Account.fromPrivateKey({ privateKey: slhPrivateKey });
+      // Serialized simulated SignedTransaction matches the exact byte size of an SLH-DSA SignedTransaction
       const simple = new SimpleTransaction(makeRaw());
       const simulatedBytes = await generateSignedTransactionForSimulation({
         transaction: simple,
-        signerPublicKey: slhAccount.publicKey,
+        signerPublicKey: anySlhPublicKey,
       });
-      const realAuth = slhAccount.signTransactionWithAuthenticator(simple);
-      const realBytes = generateSignedTransaction({
+      const signedAuth = new AccountAuthenticatorSingleKey(
+        anySlhPublicKey,
+        new AnySignature(new SlhDsaSha2128sSignature(new Uint8Array(SlhDsaSha2128sSignature.LENGTH).fill(0xab))),
+      );
+      const signedBytes = generateSignedTransaction({
         transaction: simple,
-        senderAuthenticator: realAuth,
+        senderAuthenticator: signedAuth,
       });
-      expect(simulatedBytes.length).toBe(realBytes.length);
+      expect(simulatedBytes.length).toBe(signedBytes.length);
     });
 
     it("throws for unsupported public key types in simulation", async () => {

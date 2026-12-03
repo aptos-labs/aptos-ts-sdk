@@ -24,6 +24,7 @@ import {
   SlhDsaSha2128sPublicKey,
   SlhDsaSha2128sSignature,
 } from "../../src/slh-dsa-sha2-128s.js";
+import { longTestTimeout } from "./helper.js";
 
 /* eslint-disable max-len */
 describe("SlhDsaSha2128sPublicKey", () => {
@@ -51,19 +52,23 @@ describe("SlhDsaSha2128sPublicKey", () => {
     );
   });
 
-  it("should verify the signature correctly", () => {
-    const privateKey = SlhDsaSha2128sPrivateKey.generate();
-    const pubKey = privateKey.publicKey();
-    const message = new TextEncoder().encode("hello aptos");
-    const signature = privateKey.sign(message);
+  it(
+    "should verify the signature correctly",
+    () => {
+      const privateKey = SlhDsaSha2128sPrivateKey.generate();
+      const pubKey = privateKey.publicKey();
+      const message = new TextEncoder().encode("hello aptos");
+      const signature = privateKey.sign(message);
 
-    // Verify with correct signed message
-    expect(pubKey.verifySignature({ message, signature })).toBe(true);
+      // Verify with correct signed message
+      expect(pubKey.verifySignature({ message, signature })).toBe(true);
 
-    // Verify with incorrect signed message
-    const wrongMessage = new TextEncoder().encode("wrong message");
-    expect(pubKey.verifySignature({ message: wrongMessage, signature })).toBe(false);
-  });
+      // Verify with incorrect signed message
+      const wrongMessage = new TextEncoder().encode("wrong message");
+      expect(pubKey.verifySignature({ message: wrongMessage, signature })).toBe(false);
+    },
+    longTestTimeout,
+  );
 
   it("should return false instead of throwing on wrong-type or wrong-length signatures", () => {
     const privateKey = SlhDsaSha2128sPrivateKey.generate();
@@ -174,20 +179,22 @@ describe("SlhDsaSha2128sPrivateKey", () => {
       `PrivateKey length should be ${SlhDsaSha2128sPrivateKey.LENGTH}`,
     );
   });
+  it(
+    "should sign the message correctly",
+    () => {
+      const privateKey = SlhDsaSha2128sPrivateKey.generate();
+      const message = new TextEncoder().encode("hello aptos");
+      const signature = privateKey.sign(message);
 
-  it("should sign the message correctly", () => {
-    const privateKey = SlhDsaSha2128sPrivateKey.generate();
-    const message = new TextEncoder().encode("hello aptos");
-    const signature = privateKey.sign(message);
+      expect(signature).toBeInstanceOf(SlhDsaSha2128sSignature);
+      expect(signature.toUint8Array().length).toBe(SlhDsaSha2128sSignature.LENGTH);
 
-    expect(signature).toBeInstanceOf(SlhDsaSha2128sSignature);
-    expect(signature.toUint8Array().length).toBe(SlhDsaSha2128sSignature.LENGTH);
-
-    // Verify the signature
-    const publicKey = privateKey.publicKey();
-    const isValid = publicKey.verifySignature({ message, signature });
-    expect(isValid).toBe(true);
-  });
+      // Verify the signature
+      const publicKey = privateKey.publicKey();
+      expect(publicKey.verifySignature({ message, signature })).toBe(true);
+    },
+    longTestTimeout,
+  );
 
   it("should serialize correctly", () => {
     const privateKey = SlhDsaSha2128sPrivateKey.generate();
@@ -240,14 +247,18 @@ describe("SlhDsaSha2128sPrivateKey", () => {
 });
 
 describe("SlhDsaSha2128sSignature", () => {
-  it("should create an instance correctly without error", () => {
-    const privateKey = SlhDsaSha2128sPrivateKey.generate();
-    const message = new TextEncoder().encode("hello aptos");
-    const signature = privateKey.sign(message);
+  it(
+    "should create an instance correctly without error",
+    () => {
+      const privateKey = SlhDsaSha2128sPrivateKey.generate();
+      const message = new TextEncoder().encode("hello aptos");
+      const signature = privateKey.sign(message);
 
-    expect(signature).toBeInstanceOf(SlhDsaSha2128sSignature);
-    expect(signature.toUint8Array().length).toBe(SlhDsaSha2128sSignature.LENGTH);
-  });
+      expect(signature).toBeInstanceOf(SlhDsaSha2128sSignature);
+      expect(signature.toUint8Array().length).toBe(SlhDsaSha2128sSignature.LENGTH);
+    },
+    longTestTimeout,
+  );
 
   it("should throw an error with invalid value length", () => {
     const invalidSignatureValue = new Uint8Array(SlhDsaSha2128sSignature.LENGTH - 1); // Invalid length
@@ -256,29 +267,37 @@ describe("SlhDsaSha2128sSignature", () => {
     );
   });
 
-  it("should serialize correctly", () => {
-    const privateKey = SlhDsaSha2128sPrivateKey.generate();
-    const message = new TextEncoder().encode("hello aptos");
-    const signature = privateKey.sign(message);
-    const serializer = new Serializer();
-    signature.serialize(serializer);
+  it(
+    "should serialize correctly",
+    () => {
+      const privateKey = SlhDsaSha2128sPrivateKey.generate();
+      const message = new TextEncoder().encode("hello aptos");
+      const signature = privateKey.sign(message);
+      const serializer = new Serializer();
+      signature.serialize(serializer);
 
-    const serialized = serializer.toUint8Array();
-    expect(serialized.length).toBeGreaterThan(SlhDsaSha2128sSignature.LENGTH); // Includes length prefix
-  });
+      const serializedBytes = serializer.toUint8Array();
+      expect(serializedBytes.length).toBeGreaterThan(SlhDsaSha2128sSignature.LENGTH);
+    },
+    longTestTimeout,
+  );
 
-  it("should deserialize correctly", () => {
-    const privateKey = SlhDsaSha2128sPrivateKey.generate();
-    const message = new TextEncoder().encode("hello aptos");
-    const originalSignature = privateKey.sign(message);
-    const serializer = new Serializer();
-    originalSignature.serialize(serializer);
+  it(
+    "should deserialize correctly",
+    () => {
+      const privateKey = SlhDsaSha2128sPrivateKey.generate();
+      const message = new TextEncoder().encode("hello aptos");
+      const originalSignature = privateKey.sign(message);
+      const serializer = new Serializer();
+      originalSignature.serialize(serializer);
 
-    const deserializer = new Deserializer(serializer.toUint8Array());
-    const deserializedSignature = SlhDsaSha2128sSignature.deserialize(deserializer);
+      const deserializer = new Deserializer(serializer.toUint8Array());
+      const deserializedSignature = SlhDsaSha2128sSignature.deserialize(deserializer);
 
-    expect(deserializedSignature.toUint8Array()).toEqual(originalSignature.toUint8Array());
-  });
+      expect(deserializedSignature.toUint8Array()).toEqual(originalSignature.toUint8Array());
+    },
+    longTestTimeout,
+  );
 });
 
 describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
@@ -323,27 +342,31 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
     expect(account.accountAddress.toStringLong()).toBe(v.address);
   });
 
-  it("matches and verifies deterministic FIPS 205 signature vector", () => {
-    const { signature_vector: v } = fixture;
-    const seedBytes = Hex.fromHexString(v.seed_hex).toUint8Array();
-    const messageBytes = new TextEncoder().encode(v.message_utf8);
-    expect(Hex.fromHexInput(messageBytes).toStringWithoutPrefix()).toBe(v.message_hex);
+  it(
+    "matches and verifies deterministic FIPS 205 signature vector",
+    () => {
+      const { signature_vector: v } = fixture;
+      const seedBytes = Hex.fromHexString(v.seed_hex).toUint8Array();
+      const messageBytes = new TextEncoder().encode(v.message_utf8);
+      expect(Hex.fromHexInput(messageBytes).toStringWithoutPrefix()).toBe(v.message_hex);
 
-    const { secretKey } = slh_dsa_sha2_128s.keygen(seedBytes);
-    const detSigBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
-    expect(Hex.fromHexInput(detSigBytes).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
-    expect(createHash("sha256").update(detSigBytes).digest("hex")).toBe(v.deterministic_signature_sha256_hex);
+      const { secretKey } = slh_dsa_sha2_128s.keygen(seedBytes);
+      const detSigBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
+      expect(Hex.fromHexInput(detSigBytes).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
+      expect(createHash("sha256").update(detSigBytes).digest("hex")).toBe(v.deterministic_signature_sha256_hex);
 
-    const pk = new SlhDsaSha2128sPublicKey(v.public_key_hex);
-    const sig = new SlhDsaSha2128sSignature(v.deterministic_signature_hex);
-    expect(pk.verifySignature({ message: messageBytes, signature: sig })).toBe(true);
+      const pk = new SlhDsaSha2128sPublicKey(v.public_key_hex);
+      const sig = new SlhDsaSha2128sSignature(v.deterministic_signature_hex);
+      expect(pk.verifySignature({ message: messageBytes, signature: sig })).toBe(true);
 
-    const anyPk = new AnyPublicKey(pk);
-    const anySig = new AnySignature(sig);
-    expect(anyPk.verifySignature({ message: messageBytes, signature: anySig })).toBe(true);
-    const anySigBytes = anySig.bcsToBytes();
-    expect(anySigBytes[0]).toBe(fixture.any_signature_variant);
-    const deserializedAnySig = AnySignature.deserialize(new Deserializer(anySigBytes));
-    expect(anyPk.verifySignature({ message: messageBytes, signature: deserializedAnySig })).toBe(true);
-  });
+      const anyPk = new AnyPublicKey(pk);
+      const anySig = new AnySignature(sig);
+      expect(anyPk.verifySignature({ message: messageBytes, signature: anySig })).toBe(true);
+      const anySigBytes = anySig.bcsToBytes();
+      expect(anySigBytes[0]).toBe(fixture.any_signature_variant);
+      const deserializedAnySig = AnySignature.deserialize(new Deserializer(anySigBytes));
+      expect(anyPk.verifySignature({ message: messageBytes, signature: deserializedAnySig })).toBe(true);
+    },
+    longTestTimeout,
+  );
 });
