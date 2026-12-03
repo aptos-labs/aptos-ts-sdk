@@ -1,7 +1,24 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { Deserializer, Hex, Serializer } from "../../src/index.js";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
+import {
+  AnyPublicKey,
+  AnySignature,
+  Deserializer,
+  Ed25519PrivateKey,
+  Hex,
+  PrivateKey,
+  PrivateKeyVariants,
+  Secp256k1PrivateKey,
+  Serializer,
+  Signature,
+  SigningSchemeInput,
+  SingleKeyAccount,
+} from "../../src/index.js";
 import {
   SlhDsaSha2128sPrivateKey,
   SlhDsaSha2128sPublicKey,
@@ -48,6 +65,23 @@ describe("SlhDsaSha2128sPublicKey", () => {
     expect(pubKey.verifySignature({ message: wrongMessage, signature })).toBe(false);
   });
 
+  it("should return false instead of throwing on wrong-type or wrong-length signatures", () => {
+    const privateKey = SlhDsaSha2128sPrivateKey.generate();
+    const pubKey = privateKey.publicKey();
+    const message = new TextEncoder().encode("hello aptos");
+
+    // Wrong signature type (Ed25519Signature) directly and through AnyPublicKey
+    const edSig = Ed25519PrivateKey.generate().sign(message);
+    expect(pubKey.verifySignature({ message, signature: edSig as unknown as Signature })).toBe(false);
+    const anyPubKey = new AnyPublicKey(pubKey);
+    expect(anyPubKey.verifySignature({ message, signature: new AnySignature(edSig) })).toBe(false);
+
+    // Wrong-length signature pretending to be an SlhDsaSha2128sSignature
+    const truncated = Object.create(SlhDsaSha2128sSignature.prototype) as SlhDsaSha2128sSignature;
+    truncated.toUint8Array = () => new Uint8Array(64);
+    expect(pubKey.verifySignature({ message, signature: truncated })).toBe(false);
+  });
+
   it("should serialize correctly", () => {
     const privateKey = SlhDsaSha2128sPrivateKey.generate();
     const publicKey = privateKey.publicKey();
@@ -88,6 +122,29 @@ describe("SlhDsaSha2128sPrivateKey", () => {
     const privateKey = SlhDsaSha2128sPrivateKey.generate();
     expect(privateKey).toBeInstanceOf(SlhDsaSha2128sPrivateKey);
     expect(privateKey.toString()).toContain("slh-dsa-sha2-128s-priv-");
+
+    const aip80 = privateKey.toString();
+    expect(PrivateKey.formatPrivateKey(aip80, PrivateKeyVariants.SlhDsaSha2128s)).toEqual(aip80);
+
+    // Round-trip in default, strict, and non-strict modes
+    const parsedDefault = new SlhDsaSha2128sPrivateKey(aip80);
+    const parsedStrict = new SlhDsaSha2128sPrivateKey(aip80, true);
+    const parsedNonStrict = new SlhDsaSha2128sPrivateKey(aip80, false);
+    expect(parsedDefault.toUint8Array()).toEqual(privateKey.toUint8Array());
+    expect(parsedStrict.toUint8Array()).toEqual(privateKey.toUint8Array());
+    expect(parsedNonStrict.toUint8Array()).toEqual(privateKey.toUint8Array());
+    expect(parsedStrict.toString()).toEqual(aip80);
+
+    // Non-AIP-80 hex must fail in strict mode
+    expect(() => new SlhDsaSha2128sPrivateKey(privateKey.toHexString(), true)).toThrow();
+
+    // Ed25519 and Secp256k1 AIP-80 round-trips remain intact
+    const edKey = Ed25519PrivateKey.generate();
+    expect(new Ed25519PrivateKey(edKey.toString(), true).toUint8Array()).toEqual(edKey.toUint8Array());
+    expect(new Ed25519PrivateKey(edKey.toString(), false).toUint8Array()).toEqual(edKey.toUint8Array());
+    const secpKey = Secp256k1PrivateKey.generate();
+    expect(new Secp256k1PrivateKey(secpKey.toString(), true).toUint8Array()).toEqual(secpKey.toUint8Array());
+    expect(new Secp256k1PrivateKey(secpKey.toString(), false).toUint8Array()).toEqual(secpKey.toUint8Array());
   });
 
   it("should create the instance correctly without error with non-AIP-80 compliant private key", () => {
@@ -221,5 +278,72 @@ describe("SlhDsaSha2128sSignature", () => {
     const deserializedSignature = SlhDsaSha2128sSignature.deserialize(deserializer);
 
     expect(deserializedSignature.toUint8Array()).toEqual(originalSignature.toUint8Array());
+  });
+});
+
+describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
+  const fixturePath = join(import.meta.dirname, "fixtures/slh_dsa_sha2_128s_vectors.json");
+  const fixture = JSON.parse(readFileSync(fixturePath, "utf-8"));
+
+  it("matches seed -> public key -> BCS(AnyPublicKey) -> auth key / address", () => {
+    const { seed_vector: v } = fixture;
+    const fromSeed = new SlhDsaSha2128sPrivateKey(v.seed_hex, false);
+    const fromAip80 = new SlhDsaSha2128sPrivateKey(v.aip80_private_key, true);
+    expect(fromAip80.toUint8Array()).toEqual(fromSeed.toUint8Array());
+    expect(fromSeed.toString()).toBe(v.aip80_private_key);
+
+    const pk = fromSeed.publicKey();
+    expect(Hex.fromHexInput(pk.toUint8Array()).toStringWithoutPrefix()).toBe(v.public_key_hex);
+
+    const anyPk = new AnyPublicKey(pk);
+    expect(anyPk.variant).toBe(fixture.any_public_key_variant);
+    const bcsBytes = anyPk.bcsToBytes();
+    expect(Hex.fromHexInput(bcsBytes).toStringWithoutPrefix()).toBe(v.bcs_any_public_key_hex);
+
+    const roundTripped = AnyPublicKey.deserialize(new Deserializer(bcsBytes));
+    expect(roundTripped.variant).toBe(fixture.any_public_key_variant);
+    expect(roundTripped.publicKey.toUint8Array()).toEqual(pk.toUint8Array());
+
+    const authKey = anyPk.authKey();
+    expect(Hex.fromHexInput(authKey.toUint8Array()).toStringWithoutPrefix()).toBe(v.auth_key_hex);
+    expect(authKey.derivedAddress().toStringLong()).toBe(v.address);
+  });
+
+  it("matches mnemonic -> path m/44'/637'/0'/0'/0' -> derived seed / public key / address", () => {
+    const { mnemonic_vector: v } = fixture;
+    const account = SingleKeyAccount.fromDerivationPath({
+      scheme: SigningSchemeInput.SlhDsaSha2128s,
+      path: v.path,
+      mnemonic: v.mnemonic,
+    });
+    expect(Hex.fromHexInput(account.privateKey.toUint8Array()).toStringWithoutPrefix()).toBe(v.seed_hex);
+    expect(Hex.fromHexInput(account.publicKey.publicKey.toUint8Array()).toStringWithoutPrefix()).toBe(v.public_key_hex);
+    expect(Hex.fromHexInput(account.publicKey.bcsToBytes()).toStringWithoutPrefix()).toBe(v.bcs_any_public_key_hex);
+    expect(Hex.fromHexInput(account.publicKey.authKey().toUint8Array()).toStringWithoutPrefix()).toBe(v.auth_key_hex);
+    expect(account.accountAddress.toStringLong()).toBe(v.address);
+  });
+
+  it("matches and verifies deterministic FIPS 205 signature vector", () => {
+    const { signature_vector: v } = fixture;
+    const seedBytes = Hex.fromHexString(v.seed_hex).toUint8Array();
+    const messageBytes = new TextEncoder().encode(v.message_utf8);
+    expect(Hex.fromHexInput(messageBytes).toStringWithoutPrefix()).toBe(v.message_hex);
+
+    const { secretKey } = slh_dsa_sha2_128s.keygen(seedBytes);
+    const detSigBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
+    expect(Hex.fromHexInput(detSigBytes).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
+    expect(createHash("sha256").update(detSigBytes).digest("hex")).toBe(v.deterministic_signature_sha256_hex);
+
+    const pk = new SlhDsaSha2128sPublicKey(v.public_key_hex);
+    const sig = new SlhDsaSha2128sSignature(v.deterministic_signature_hex);
+    expect(pk.verifySignature({ message: messageBytes, signature: sig })).toBe(true);
+
+    const anyPk = new AnyPublicKey(pk);
+    const anySig = new AnySignature(sig);
+    expect(anyPk.verifySignature({ message: messageBytes, signature: anySig })).toBe(true);
+    const anySigBytes = anySig.bcsToBytes();
+    expect(anySigBytes[0]).toBe(fixture.any_signature_variant);
+    const deserializedAnySig = AnySignature.deserialize(new Deserializer(anySigBytes));
+    expect(anyPk.verifySignature({ message: messageBytes, signature: deserializedAnySig })).toBe(true);
   });
 });

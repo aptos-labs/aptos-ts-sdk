@@ -62,7 +62,7 @@ export class PrivateKey {
     // Remove the prefix if it exists
     let formattedPrivateKey = privateKey;
     if (typeof formattedPrivateKey === "string" && formattedPrivateKey.startsWith(aip80Prefix)) {
-      formattedPrivateKey = formattedPrivateKey.split("-")[2];
+      formattedPrivateKey = formattedPrivateKey.slice(aip80Prefix.length);
     }
 
     return `${aip80Prefix}${Hex.fromHexInput(formattedPrivateKey).toString()}`;
@@ -93,7 +93,7 @@ export class PrivateKey {
         }
       } else if (value.startsWith(aip80Prefix)) {
         // AIP-80 Compliant String input
-        data = Hex.fromHexString(value.split("-")[2]);
+        data = Hex.fromHexString(value.slice(aip80Prefix.length));
       } else {
         if (strict) {
           // The value does not start with the AIP-80 prefix, and strict is true.

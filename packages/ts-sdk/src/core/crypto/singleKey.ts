@@ -210,9 +210,15 @@ export class AnyPublicKey extends AccountPublicKey {
           publicKey = registeredDeserializer(deserializer);
           break;
         }
+        if (variantIndex === AnyPublicKeyVariant.SlhDsaSha2_128s) {
+          throw new Error(
+            `Unknown variant index for AnyPublicKey: ${variantIndex}. ` +
+              "If this is an SLH-DSA key, ensure @aptos-labs/ts-sdk/slh-dsa-sha2-128s is imported.",
+          );
+        }
         throw new Error(
           `Unknown variant index for AnyPublicKey: ${variantIndex}. ` +
-            "Ensure the corresponding optional signature-scheme module is imported.",
+            "If this is a keyless key, ensure keyless support is imported.",
         );
       }
     }
@@ -352,9 +358,15 @@ export class AnySignature extends Signature {
           signature = registeredDeserializer(deserializer);
           break;
         }
+        if (variantIndex === AnySignatureVariant.SlhDsaSha2_128s) {
+          throw new Error(
+            `Unknown variant index for AnySignature: ${variantIndex}. ` +
+              "If this is an SLH-DSA signature, ensure @aptos-labs/ts-sdk/slh-dsa-sha2-128s is imported.",
+          );
+        }
         throw new Error(
           `Unknown variant index for AnySignature: ${variantIndex}. ` +
-            "Ensure the corresponding optional signature-scheme module is imported.",
+            "If this is a keyless signature, ensure keyless support is imported.",
         );
       }
     }

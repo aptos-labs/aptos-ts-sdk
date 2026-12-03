@@ -1,5 +1,5 @@
 import { Deserializer, Serializer } from "../bcs/index.js";
-import { AnyPublicKeyVariant, HexInput, SigningScheme } from "../types/index.js";
+import { AnyPublicKeyVariant, HexInput, SigningScheme, SigningSchemeInput } from "../types/index.js";
 import { MultiKeyAccount } from "./MultiKeyAccount.js";
 import { Account } from "./Account.js";
 import { Ed25519Account } from "./Ed25519Account.js";
@@ -13,6 +13,7 @@ import { Ed25519PrivateKey } from "../core/crypto/ed25519.js";
 import { Secp256k1PrivateKey } from "../core/crypto/secp256k1.js";
 import { MultiKey } from "../core/crypto/multiKey.js";
 import { getIssAudAndUidVal, ZeroKnowledgeSig } from "../core/crypto/keyless.js";
+import { getSingleKeySchemeHandler } from "../core/crypto/singleKeySchemeRegistry.js";
 import { deserializeSchemeAndAddress } from "./utils.js";
 import { EphemeralKeyPair } from "./EphemeralKeyPair.js";
 
@@ -77,7 +78,8 @@ export namespace AccountUtils {
             return serializer.toUint8Array();
           }
           case AnyPublicKeyVariant.Secp256k1:
-          case AnyPublicKeyVariant.Ed25519: {
+          case AnyPublicKeyVariant.Ed25519:
+          case AnyPublicKeyVariant.SlhDsaSha2_128s: {
             const singleKeyAccount = account as SingleKeyAccount;
             singleKeyAccount.privateKey.serialize(serializer);
             return serializer.toUint8Array();
@@ -125,6 +127,16 @@ export namespace AccountUtils {
           }
           case AnyPublicKeyVariant.Secp256k1: {
             const privateKey = Secp256k1PrivateKey.deserialize(deserializer);
+            return new SingleKeyAccount({ privateKey, address });
+          }
+          case AnyPublicKeyVariant.SlhDsaSha2_128s: {
+            const handler = getSingleKeySchemeHandler(SigningSchemeInput.SlhDsaSha2128s);
+            if (!handler) {
+              throw new Error(
+                "SLH-DSA-SHA2-128s support is not registered. Import @aptos-labs/ts-sdk/slh-dsa-sha2-128s before deserializing an account.",
+              );
+            }
+            const privateKey = handler.deserializePrivateKey(deserializer);
             return new SingleKeyAccount({ privateKey, address });
           }
           case AnyPublicKeyVariant.Keyless: {

@@ -17,7 +17,8 @@
   "type": "module",
   "sideEffects": [
     "**/keylessRegistration.js",
-    "**/slhDsaSha2128s.js"
+    "**/slhDsaSha2128s.js",
+    "**/slh-dsa-sha2-128s.js"
   ],
   "exports": {
     ".": {
@@ -148,7 +149,7 @@
     "tree-kill": "^1.2.2"
   },
   "optionalDependencies": {
-    "@noble/post-quantum": "^0.5.2"
+    "@noble/post-quantum": "0.5.4"
   },
   "devDependencies": {
     "@aptos-labs/aptos-cli": "^3.0.1",

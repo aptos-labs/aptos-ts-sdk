@@ -209,5 +209,31 @@ describe("Hierarchical Deterministic Key (hdkey)", () => {
         });
       });
     });
+
+    it("fromDerivationPath accepts strictly hardened 5-segment Aptos paths", () => {
+      const key = SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", wallet.mnemonic);
+      expect(key.toUint8Array().length).toBe(SlhDsaSha2128sPrivateKey.LENGTH);
+    });
+
+    it("fromDerivationPath rejects unhardened, short, or malformed paths", () => {
+      const invalidPaths = [
+        "m/44'/637'/0'/0'/0", // unhardened last segment
+        "m/44'/637'/0'/0/0'",
+        "m",
+        "m/0'",
+        "m/44'/637'/0'/0'",
+        "m/44'/637'/0'/0'/0'/0'",
+        "m/44'/638'/0'/0'/0'",
+        "m/44'/637'/-1'/0'/0'",
+        "m/44'/637'/+1'/0'/0'",
+        "m/44'/637'/0h/0'/0'",
+        "m/44'/637'/2147483648'/0'/0'",
+      ];
+      for (const path of invalidPaths) {
+        expect(() => SlhDsaSha2128sPrivateKey.fromDerivationPath(path, wallet.mnemonic)).toThrow(
+          `Invalid derivation path ${path}`,
+        );
+      }
+    });
   });
 });

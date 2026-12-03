@@ -13,12 +13,24 @@ import {
 } from "../../types/index.js";
 import { Hex } from "../hex.js";
 import { registerPublicKeyVariant, registerSignatureVariant } from "./anyKeyRegistry.js";
-import { CKDPriv, deriveKey, HARDENED_OFFSET, isValidHardenedPath, mnemonicToSeed, splitPath } from "./hdKey.js";
+import { CKDPriv, deriveKey, HARDENED_OFFSET, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { PublicKey } from "./publicKey.js";
 import { Signature } from "./signature.js";
 import { registerSingleKeyScheme } from "./singleKeySchemeRegistry.js";
 import { convertSigningMessage } from "./utils.js";
+
+const SLH_DSA_HARDENED_PATH_REGEX = /^m\/44'\/637'\/[0-9]+'\/[0-9]+'\/[0-9]+'$/;
+
+function isValidSlhDsaDerivationPath(path: string): boolean {
+  if (!SLH_DSA_HARDENED_PATH_REGEX.test(path)) {
+    return false;
+  }
+  return splitPath(path).every((segment) => {
+    const index = Number(segment);
+    return Number.isSafeInteger(index) && index >= 0 && index < HARDENED_OFFSET;
+  });
+}
 
 /**
  * Represents a SLH-DSA-SHA2-128s public key.
@@ -84,11 +96,17 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
    * @group Implementation
    * @category Serialization
    */
-  verifySignature(args: { message: HexInput; signature: SlhDsaSha2128sSignature }): boolean {
+  verifySignature(args: { message: HexInput; signature: Signature }): boolean {
     const { message, signature } = args;
+    if (!(signature instanceof SlhDsaSha2128sSignature)) {
+      return false;
+    }
+    const signatureBytes = signature.toUint8Array();
+    if (signatureBytes.length !== SlhDsaSha2128sSignature.LENGTH) {
+      return false;
+    }
     const messageToVerify = convertSigningMessage(message);
     const messageBytes = Hex.fromHexInput(messageToVerify).toUint8Array();
-    const signatureBytes = signature.toUint8Array();
     const publicKeyBytes = this.key.toUint8Array();
     return slh_dsa_sha2_128s.verify(signatureBytes, messageBytes, publicKeyBytes);
   }
@@ -110,7 +128,7 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
   async verifySignatureAsync(args: {
     aptosConfig: AptosConfig;
     message: HexInput;
-    signature: SlhDsaSha2128sSignature;
+    signature: Signature;
   }): Promise<boolean> {
     return this.verifySignature(args);
   }
@@ -307,7 +325,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * @category Serialization
    */
   static fromDerivationPath(path: string, mnemonics: string): SlhDsaSha2128sPrivateKey {
-    if (!isValidHardenedPath(path)) {
+    if (!isValidSlhDsaDerivationPath(path)) {
       throw new Error(`Invalid derivation path ${path}`);
     }
     return SlhDsaSha2128sPrivateKey.fromDerivationPathInner(path, mnemonicToSeed(mnemonics));
@@ -526,5 +544,6 @@ registerSignatureVariant(
 registerSingleKeyScheme(SigningSchemeInput.SlhDsaSha2128s, {
   generate: () => SlhDsaSha2128sPrivateKey.generate(),
   fromDerivationPath: (path, mnemonic) => SlhDsaSha2128sPrivateKey.fromDerivationPath(path, mnemonic),
+  deserializePrivateKey: (deserializer) => SlhDsaSha2128sPrivateKey.deserialize(deserializer),
   isPrivateKey: (value): value is SlhDsaSha2128sPrivateKey => value instanceof SlhDsaSha2128sPrivateKey,
 });
