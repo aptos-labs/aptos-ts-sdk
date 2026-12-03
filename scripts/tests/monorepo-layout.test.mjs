@@ -57,7 +57,7 @@ test("publishable SDKs live under packages", async () => {
   assert.equal(tsSdk.name, "@aptos-labs/ts-sdk");
   assert.equal(tsSdk.repository.directory, "packages/ts-sdk");
   assert.equal(confidentialAsset.name, "@aptos-labs/confidential-asset");
-  assert.equal(confidentialAsset.devDependencies["@aptos-labs/ts-sdk"], "workspace:^7.3.0");
+  assert.equal(confidentialAsset.devDependencies["@aptos-labs/ts-sdk"], "workspace:^");
   await assertMissing("src");
   await assertMissing("tests");
   await assertMissing("confidential-asset");

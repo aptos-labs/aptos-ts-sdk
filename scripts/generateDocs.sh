@@ -32,7 +32,8 @@ fi
 # --includeVersion - Includes the version of the package in the generated documentation
 # --skipErrorChecking - TODO: Remove this flag when no longer needed. This avoids the docs build failing due to compiler errors in the tests folder.
 cd "$PACKAGE_DIR" || exit 1
-pnpm exec typedoc src/index.ts --options typedoc.json --out "$DOCS_DIR/@aptos-labs/ts-sdk-$npm_package_version" --plugin typedoc-plugin-missing-exports --internalModule PrivateCode --cleanOutputDir --excludeInternal --includeVersion --skipErrorChecking
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import $SCRIPT_DIR/typedocMinimatchShim.mjs" \
+  pnpm exec typedoc src/index.ts --options typedoc.json --out "$DOCS_DIR/@aptos-labs/ts-sdk-$npm_package_version" --plugin typedoc-plugin-missing-exports --internalModule PrivateCode --cleanOutputDir --excludeInternal --includeVersion --skipErrorChecking || exit 1
 
 
 # Update the main page

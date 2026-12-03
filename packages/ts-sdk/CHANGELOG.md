@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+# 8.0.0 (2026-12-03)
+
+> **Upgrade Guide**: See [UPGRADE_GUIDE_8.0.0.md](../../upgrade-guides/UPGRADE_GUIDE_8.0.0.md) for detailed migration instructions.
+
 ## Removed
 
 - Remove the deprecated `examples/deno-test` standalone example and the Deno runtime CI workflow (`.github/workflows/run-deno-tests.yaml` and `.github/actions/run-deno-tests`).
