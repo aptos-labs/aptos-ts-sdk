@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Account, SigningSchemeInput, MultiKeyAccount, ZkpVariant } from "../../src/index.js";
+import "../../src/slh-dsa-sha2-128s.js";
 import { KeylessAccount } from "../../src/account/KeylessAccount.js";
 import { FederatedKeylessAccount } from "../../src/account/FederatedKeylessAccount.js";
 import { EphemeralKeyPair } from "../../src/account/EphemeralKeyPair.js";
@@ -35,6 +36,7 @@ describe("Account Serialization", () => {
   const legacyEdAccount = Account.generate();
   const singleSignerEdAccount = Account.generate({ scheme: SigningSchemeInput.Ed25519, legacy: false });
   const secp256k1Account = Account.generate({ scheme: SigningSchemeInput.Secp256k1Ecdsa });
+  const slhDsaAccount = Account.generate({ scheme: SigningSchemeInput.SlhDsaSha2128s });
   const keylessAccount = KeylessAccount.create({
     proof,
     ephemeralKeyPair: EphemeralKeyPair.generate(),
@@ -60,6 +62,11 @@ describe("Account Serialization", () => {
     signaturesRequired: 2,
     signers: [singleSignerEdAccount, secp256k1Account],
   });
+  const multiKeyAccountWithSlhDsa = MultiKeyAccount.fromPublicKeysAndSigners({
+    publicKeys: [slhDsaAccount.publicKey, singleSignerEdAccount.publicKey],
+    signaturesRequired: 2,
+    signers: [slhDsaAccount, singleSignerEdAccount],
+  });
   const keylessAccountWithBackupSigner = MultiKeyAccount.fromPublicKeysAndSigners({
     publicKeys: [keylessAccount.publicKey, Account.generate().publicKey],
     signaturesRequired: 1,
@@ -82,6 +89,12 @@ describe("Account Serialization", () => {
       const accountAsHex = AccountUtils.toHexString(secp256k1Account);
       expect(secp256k1Account).toEqual(AccountUtils.singleKeyAccountFromHex(accountAsHex));
     });
+    it("SingleKey SLH-DSA-SHA2-128s Account should serialize and deserialize properly", () => {
+      testAccountSerializationDeserialization(slhDsaAccount);
+      const accountAsHex = AccountUtils.toHexString(slhDsaAccount);
+      expect(slhDsaAccount).toEqual(AccountUtils.fromHex(accountAsHex));
+      expect(slhDsaAccount).toEqual(AccountUtils.singleKeyAccountFromHex(accountAsHex));
+    });
     it("Keyless Account should serlialize and deserialize properly", () => {
       testAccountSerializationDeserialization(keylessAccount);
       const accountAsHex = AccountUtils.toHexString(keylessAccount);
@@ -101,6 +114,12 @@ describe("Account Serialization", () => {
       testAccountSerializationDeserialization(multiKeyAccount);
       const accountAsHex = AccountUtils.toHexString(multiKeyAccount);
       expect(multiKeyAccount).toEqual(AccountUtils.multiKeyAccountFromHex(accountAsHex));
+    });
+    it("MultiKey Account containing SLH-DSA-SHA2-128s signer should serialize and deserialize properly", () => {
+      testAccountSerializationDeserialization(multiKeyAccountWithSlhDsa);
+      const accountAsHex = AccountUtils.toHexString(multiKeyAccountWithSlhDsa);
+      expect(multiKeyAccountWithSlhDsa).toEqual(AccountUtils.fromHex(accountAsHex));
+      expect(multiKeyAccountWithSlhDsa).toEqual(AccountUtils.multiKeyAccountFromHex(accountAsHex));
     });
     it("MultiKey Account with backup signer should serlialize and deserialize properly", () => {
       testAccountSerializationDeserialization(keylessAccountWithBackupSigner);

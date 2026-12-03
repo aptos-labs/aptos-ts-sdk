@@ -17,6 +17,8 @@
 
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { build as viteBuild } from "vite";
 
 const distDir = join(import.meta.dirname, "../../dist");
 let allPassed = true;
@@ -148,6 +150,7 @@ const entryPoints = [
   ["./fungibleAsset", "functions/fungibleAsset.js"],
   ["./general", "functions/general.js"],
   ["./keyless", "functions/keyless.js"],
+  ["./slh-dsa-sha2-128s", "slh-dsa-sha2-128s.js"],
   ["./object", "functions/object.js"],
   ["./staking", "functions/staking.js"],
   ["./table", "functions/table.js"],
@@ -214,6 +217,54 @@ check(
   [...keylessExternals].some((s) => s === "poseidon-lite" || s.startsWith("poseidon-lite/")),
 );
 
+// SLH-DSA should be isolated to its opt-in entry point. The main account entry
+// must not reach the optional dependency, while the SLH entry must load it with
+// a standard ESM import that works in every supported ESM runtime.
+console.log("\n--- SLH-DSA isolation ---");
+for (const entry of ["index.js", "functions/account.js", "core/crypto/index.js"]) {
+  const externals = collectStaticExternals(entry);
+  check(
+    `${entry} does not statically import @noble/post-quantum`,
+    ![...externals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
+  );
+}
+
+const slhExternals = collectStaticExternals("slh-dsa-sha2-128s.js");
+check(
+  "slh-dsa-sha2-128s.js DOES statically import @noble/post-quantum",
+  [...slhExternals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
+);
+
+const slhEntryUrl = pathToFileURL(join(distDir, "slh-dsa-sha2-128s.js")).href;
+const mainEntryUrl = pathToFileURL(join(distDir, "index.js")).href;
+try {
+  const slhEntry = await import(slhEntryUrl);
+  const privateKey = slhEntry.SlhDsaSha2128sPrivateKey.generate();
+  check("SLH-DSA key generation works from the built ESM entry", privateKey.toUint8Array().length === 48);
+} catch (error) {
+  check(
+    "SLH-DSA key generation works from the built ESM entry",
+    false,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+try {
+  await import(slhEntryUrl);
+  const { Account, SigningSchemeInput } = await import(mainEntryUrl);
+  const account = Account.generate({ scheme: SigningSchemeInput.SlhDsaSha2128s });
+  check(
+    "SLH-DSA account generation works after importing the opt-in entry",
+    account.privateKey.toUint8Array().length === 48,
+  );
+} catch (error) {
+  check(
+    "SLH-DSA account generation works after importing the opt-in entry",
+    false,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
 // 4. Main barrel should not re-export functions (to avoid circular deps)
 console.log("\n--- Barrel structure ---");
 check(
@@ -261,11 +312,99 @@ check(
 );
 
 // The /keyless sub-path entry must statically reach registration so any consumer of
-// it (KeylessAccount, KeylessPublicKey, FederatedKeylessPublicKey, …) gets it.
+// it (KeylessAccount, KeylessPublicKey, FederatedKeylessPublicKey, ...) gets it.
 check(
   "functions/keyless.js statically reaches keylessRegistration.js",
   staticGraphReaches("functions/keyless.js", REGISTRATION),
 );
+
+// 6. SLH-DSA bare import registration must survive bundler tree-shaking.
+//
+//    Consumers register SLH-DSA by writing a bare side-effect import:
+//      import "@aptos-labs/ts-sdk/slh-dsa-sha2-128s";
+//    Because dist/slh-dsa-sha2-128s.js only re-exports core/crypto/slhDsaSha2128s.js,
+//    bundlers that respect package.json#sideEffects will drop the bare import unless
+//    BOTH slh-dsa-sha2-128s.js and slhDsaSha2128s.js are listed in sideEffects.
+console.log("\n--- SLH-DSA registration retention ---");
+
+const slhImplMarkedSideEffectful =
+  Array.isArray(sideEffects) && sideEffects.some((p) => typeof p === "string" && p.includes("slhDsaSha2128s.js"));
+check(
+  "package.json#sideEffects retains slhDsaSha2128s.js",
+  slhImplMarkedSideEffectful,
+  `sideEffects = ${JSON.stringify(sideEffects)}`,
+);
+
+const slhEntryMarkedSideEffectful =
+  Array.isArray(sideEffects) && sideEffects.some((p) => typeof p === "string" && p.includes("slh-dsa-sha2-128s.js"));
+check(
+  "package.json#sideEffects retains slh-dsa-sha2-128s.js",
+  slhEntryMarkedSideEffectful,
+  `sideEffects = ${JSON.stringify(sideEffects)}`,
+);
+
+try {
+  const pkgRoot = resolve(import.meta.dirname, "../..");
+  const virtualEntryId = "virtual:slh-bare-import-entry.js";
+  const resolvedVirtualEntryId = `\0${virtualEntryId}`;
+  const result = await viteBuild({
+    root: pkgRoot,
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "virtual-slh-bare-import",
+        resolveId(id) {
+          if (id === virtualEntryId || id.endsWith(virtualEntryId)) return resolvedVirtualEntryId;
+          return null;
+        },
+        load(id) {
+          if (id === resolvedVirtualEntryId) {
+            return `import "@aptos-labs/ts-sdk/slh-dsa-sha2-128s";\nexport const ok = true;\n`;
+          }
+          return null;
+        },
+      },
+    ],
+    build: {
+      write: false,
+      minify: false,
+      lib: {
+        entry: virtualEntryId,
+        formats: ["es"],
+        fileName: "bundle",
+      },
+      rollupOptions: {
+        external: (id) =>
+          !id.startsWith("\0") &&
+          !id.startsWith(".") &&
+          !id.startsWith("/") &&
+          id !== "@aptos-labs/ts-sdk" &&
+          !id.startsWith("@aptos-labs/ts-sdk/"),
+      },
+    },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  const bundledCode = outputs
+    .flatMap((out) => ("output" in out ? out.output : []))
+    .filter((chunk) => chunk.type === "chunk")
+    .map((chunk) => chunk.code)
+    .join("\n");
+  const retainsRegistration =
+    bundledCode.includes("registerSingleKeyScheme") &&
+    bundledCode.includes("registerPublicKeyVariant") &&
+    bundledCode.includes("registerSignatureVariant");
+  check(
+    'bundled bare `import "@aptos-labs/ts-sdk/slh-dsa-sha2-128s"` retains SLH-DSA registration',
+    retainsRegistration,
+    retainsRegistration ? undefined : "bundler tree-shook away SLH-DSA registration code",
+  );
+} catch (error) {
+  check(
+    'bundled bare `import "@aptos-labs/ts-sdk/slh-dsa-sha2-128s"` retains SLH-DSA registration',
+    false,
+    error instanceof Error ? error.message : String(error),
+  );
+}
 
 if (!allPassed) {
   console.log("\nSome checks FAILED!");

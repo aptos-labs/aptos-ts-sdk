@@ -66,7 +66,7 @@ describe("AnyPublicKey.deserialize", () => {
     const serializer = new Serializer();
     serializer.serializeU32AsUleb128(99);
     expect(() => AnyPublicKey.deserialize(new Deserializer(serializer.toUint8Array()))).toThrow(
-      /Unknown variant index for AnyPublicKey/,
+      /Unknown variant index for AnyPublicKey.*keyless support is imported/,
     );
   });
 });
@@ -181,7 +181,7 @@ describe("AnySignature.deserialize", () => {
     const serializer = new Serializer();
     serializer.serializeU32AsUleb128(99);
     expect(() => AnySignature.deserialize(new Deserializer(serializer.toUint8Array()))).toThrow(
-      /Unknown variant index for AnySignature/,
+      /Unknown variant index for AnySignature.*keyless support is imported/,
     );
   });
 });
