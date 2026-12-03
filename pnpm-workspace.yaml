@@ -42,7 +42,8 @@ overrides:
   "@babel/core": ^7.29.7
   "@aptos-labs/aptos-client": ^4.1.0
   glob@^10: ^10.5.0
-  minimatch@^9: ^9.0.9
+  minimatch@^9: ^11.0.10
+  minimatch@^10: ^11.0.10
   file-type: 21.3.4
   yauzl: 3.4.0
   uuid: ^14.0.2

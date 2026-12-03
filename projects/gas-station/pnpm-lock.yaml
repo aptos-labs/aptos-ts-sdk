@@ -5,7 +5,8 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  minimatch@^9: ^9.0.9
+  minimatch@^9: ^11.0.10
+  minimatch@^10: ^11.0.10
   qs@^6: ^6.16.0
   glob@^10: ^10.5.0
   rollup@^4: ^4.63.1
