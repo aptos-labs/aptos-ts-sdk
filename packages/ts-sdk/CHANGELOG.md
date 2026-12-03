@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Removed
+
+- Remove the deprecated `examples/deno-test` standalone example and the Deno runtime CI workflow (`.github/workflows/run-deno-tests.yaml` and `.github/actions/run-deno-tests`).
+
 ## Added
 
 - Type `MoveStructType` as an ABI-friendly struct (`type`, `fields`, optional `genericTypeParams` and `abilities`) instead of an empty placeholder, and accept `{ vec: MoveValue[] }` values and struct field maps on `MoveValue`.
