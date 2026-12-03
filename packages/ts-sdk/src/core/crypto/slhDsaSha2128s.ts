@@ -525,6 +525,17 @@ export class SlhDsaSha2128sSignature extends Signature {
     return new SlhDsaSha2128sSignature(hex);
   }
 
+  /**
+   * Returns a zero-filled 7,856-byte placeholder signature for transaction simulation
+   * so gas estimation accounts for the full SLH-DSA-SHA2-128s signature size.
+   *
+   * @group Implementation
+   * @category Serialization
+   */
+  static getSimulationSignature(): SlhDsaSha2128sSignature {
+    return new SlhDsaSha2128sSignature(new Uint8Array(SlhDsaSha2128sSignature.LENGTH));
+  }
+
   // endregion
 }
 

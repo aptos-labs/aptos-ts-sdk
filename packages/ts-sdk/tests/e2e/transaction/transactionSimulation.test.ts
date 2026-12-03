@@ -8,8 +8,9 @@ import {
   MultiKey,
 } from "../../../src/index.js";
 import { KeylessPublicKey } from "../../../src/core/crypto/keyless.js";
+import "../../../src/slh-dsa-sha2-128s.js";
 import { ed25519, longTestTimeout } from "../../unit/helper.js";
-import { getAptosClient } from "../helper.js";
+import { FUND_AMOUNT, getAptosClient } from "../helper.js";
 import {
   createAndFundMultisigAccount,
   createMultisigTransaction,
@@ -25,6 +26,7 @@ describe("transaction simulation", () => {
   const singleSignerED25519SenderAccount = Account.generate({ scheme: SigningSchemeInput.Ed25519, legacy: false });
   const legacyED25519SenderAccount = Account.generate();
   const singleSignerSecp256k1Account = Account.generate({ scheme: SigningSchemeInput.Secp256k1Ecdsa });
+  const singleSignerSlhDsaAccount = Account.generate({ scheme: SigningSchemeInput.SlhDsaSha2128s });
   const multiKeyAccount = new MultiKeyAccount({
     multiKey: new MultiKey({
       publicKeys: [
@@ -56,6 +58,7 @@ describe("transaction simulation", () => {
       secondarySignerAccount,
       feePayerAccount,
     ]);
+    await aptos.fundAccount({ accountAddress: singleSignerSlhDsaAccount.accountAddress, amount: FUND_AMOUNT });
     await publishTransferPackage(aptos, contractPublisherAccount);
   }, longTestTimeout);
   describe("Single Sender ED25519", () => {
@@ -923,5 +926,42 @@ describe("transaction simulation", () => {
       feePayerPublicKey: feePayerAccount.publicKey,
     });
     expect(response.success).toBeTruthy();
+  });
+  describe("Single Sender SLH-DSA-SHA2-128s", () => {
+    test("simulates with accurate size gas and supports bare SlhDsaSha2128sPublicKey", async () => {
+      const rawTxn = await aptos.transaction.build.simple({
+        sender: singleSignerSlhDsaAccount.accountAddress,
+        data: {
+          function: `${contractPublisherAccount.accountAddress}::transfer::transfer`,
+          functionArguments: [1, receiverAccounts[0].accountAddress],
+        },
+      });
+      const [simAny] = await aptos.transaction.simulate.simple({
+        signerPublicKey: singleSignerSlhDsaAccount.publicKey,
+        transaction: rawTxn,
+      });
+      expect(simAny.success).toBeTruthy();
+
+      const [simBare] = await aptos.transaction.simulate.simple({
+        signerPublicKey: singleSignerSlhDsaAccount.publicKey.publicKey,
+        transaction: rawTxn,
+      });
+      expect(simBare.success).toBeTruthy();
+      expect(simBare.gas_used).toBe(simAny.gas_used);
+
+      const pending = await aptos.signAndSubmitTransaction({
+        signer: singleSignerSlhDsaAccount,
+        transaction: rawTxn,
+      });
+      const committed = await aptos.waitForTransaction({ transactionHash: pending.hash });
+      expect(committed.success).toBeTruthy();
+      // Simulation includes the 7,856-byte placeholder signature for size gas, while newer Aptos nodes
+      // also charge signature-verification gas during real execution (~94 gas units) that simulation skips.
+      const simGas = Number(simAny.gas_used);
+      const committedGas = Number(committed.gas_used);
+      expect(simGas).toBeGreaterThan(0);
+      expect(simGas).toBeLessThanOrEqual(committedGas);
+      expect(committedGas - simGas).toBeLessThanOrEqual(150);
+    });
   });
 });
