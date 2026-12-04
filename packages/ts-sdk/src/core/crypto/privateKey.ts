@@ -104,8 +104,11 @@ export class PrivateKey {
         throw new Error("Invalid HexString input while parsing private key.");
       }
     } else {
-      // The value is an Uint8Array
-      data = Hex.fromHexInput(value);
+      // The value is an Uint8Array. Copy it so the private key never aliases the
+      // caller's buffer: if the caller later wipes or reuses that buffer, the key
+      // must keep its own bytes (and `clear()` must not zero the caller's buffer).
+      // `new Uint8Array(view)` always copies, unlike `Buffer#slice`/`subarray`.
+      data = Hex.fromHexInput(new Uint8Array(value));
     }
 
     return data;
