@@ -33,6 +33,15 @@ export abstract class AbstractMultiKey extends AccountPublicKey {
   }
 
   /**
+   * Number of bytes in the bitmap produced by {@link createBitmap}. MultiEd25519 uses a fixed 4-byte bitmap.
+   * @group Implementation
+   * @category Serialization
+   */
+  protected bitmapLength(): number {
+    return 4;
+  }
+
+  /**
    * Create a bitmap that holds the mapping from the original public keys
    * to the signatures passed in
    *
@@ -46,7 +55,7 @@ export abstract class AbstractMultiKey extends AccountPublicKey {
     // Bits are read from left to right. e.g. 0b10000000 represents the first bit is set in one byte.
     // The decimal value of 0b10000000 is 128.
     const firstBitInByte = 128;
-    const bitmap = new Uint8Array([0, 0, 0, 0]);
+    const bitmap = new Uint8Array(this.bitmapLength());
 
     // Check if duplicates exist in bits
     const dupCheckSet = new Set();
@@ -54,6 +63,10 @@ export abstract class AbstractMultiKey extends AccountPublicKey {
     bits.forEach((bit: number, idx: number) => {
       if (idx + 1 > this.publicKeys.length) {
         throw new Error(`Signature index ${idx + 1} is out of public keys range, ${this.publicKeys.length}.`);
+      }
+
+      if (!Number.isInteger(bit) || bit < 0 || bit >= this.publicKeys.length) {
+        throw new Error(`Bit ${bit} is out of public keys range, ${this.publicKeys.length}.`);
       }
 
       if (dupCheckSet.has(bit)) {
@@ -123,6 +136,17 @@ export class MultiKey extends AbstractMultiKey {
    * @category Serialization
    */
   public readonly signaturesRequired: number;
+
+  /**
+   * The MultiKey bitmap is sized to the number of public keys, i.e. ceil(n / 8) bytes. This matches aptos-core's
+   * `MultiKeyAuthenticator` (`BitVec::with_num_bits(public_keys.len())`), so authenticators, signed transactions and
+   * transaction hashes are byte-identical to the ones produced by aptos-core and the Rust SDK / CLI.
+   * @group Implementation
+   * @category Serialization
+   */
+  protected bitmapLength(): number {
+    return Math.ceil(this.publicKeys.length / 8);
+  }
 
   /**
    * Signature for a K-of-N multi-sig transaction.
@@ -371,7 +395,7 @@ export class MultiKeySignature extends Signature {
    * https://aptos.dev/integration/creating-a-signed-transaction/#multisignature-transactions | Creating a Signed Transaction}
    *
    * @param args.signatures A list of signatures
-   * @param args.bitmap 4 bytes, at most 32 signatures are supported. If Nth bit value is `1`, the Nth
+   * @param args.bitmap 1 to 4 bytes (4 when built from bit positions), at most 32 signatures are supported. If Nth bit value is `1`, the Nth
    * signature should be provided in `signatures`. Bits are read from left to right
    * @group Implementation
    * @category Serialization
@@ -391,8 +415,10 @@ export class MultiKeySignature extends Signature {
 
     if (!(bitmap instanceof Uint8Array)) {
       this.bitmap = MultiKeySignature.createBitmap({ bits: bitmap });
-    } else if (bitmap.length !== MultiKeySignature.BITMAP_LEN) {
-      throw new Error(`"bitmap" length should be ${MultiKeySignature.BITMAP_LEN}`);
+    } else if (bitmap.length === 0 || bitmap.length > MultiKeySignature.BITMAP_LEN) {
+      // aptos-core encodes the bitmap as a `BitVec` of ceil(num_public_keys / 8) bytes, so anything from
+      // 1 to BITMAP_LEN bytes is valid on chain. Keep the bytes as given so (de)serialization round-trips.
+      throw new Error(`"bitmap" length should be between 1 and ${MultiKeySignature.BITMAP_LEN} bytes`);
     } else {
       this.bitmap = bitmap;
     }
