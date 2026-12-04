@@ -193,9 +193,26 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
   }
 }
 
+const REDACTED_PRIVATE_KEY = "SlhDsaSha2128sPrivateKey([REDACTED])";
+
 /**
  * Represents a SLH-DSA-SHA2-128s private key, providing functionality to create, sign messages,
  * derive public keys, and serialize/deserialize the key.
+ *
+ * PERFORMANCE: SLH-DSA is slow in pure JavaScript and every operation below runs
+ * synchronously on the calling thread. Rough single-core timings with `@noble/post-quantum`:
+ * - constructing, `generate()`, `deserialize()`: cheap; only the 48-byte seed is stored.
+ * - first `publicKey()` or `sign()`: ~0.5 s to derive PK.root (a full top-layer XMSS tree). The
+ *   result is cached, so later calls skip it. Creating a `SingleKeyAccount` calls `publicKey()`.
+ * - each `sign()`: ~3 s.
+ * - `SlhDsaSha2128sPublicKey.verifySignature()`: a few ms.
+ *
+ * In a browser or a latency-sensitive server, run signing in a Web Worker / `worker_threads`
+ * worker (pass the AIP-80 string or the 48 bytes from `toUint8Array()`, and send back
+ * `signature.toUint8Array()`) instead of on the main thread.
+ *
+ * Signing is deterministic (FIPS 205 `opt_rand = PK.seed`), matching the Aptos node and the
+ * other Aptos SDKs: the same key and message always produce the same signature.
  * @group Implementation
  * @category Serialization
  */
@@ -216,12 +233,19 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   private readonly threeSeeds: Hex;
 
   /**
-   * The full secret key from noble-post-quantum, computed from the three seeds.
+   * The full 64-byte secret key from noble-post-quantum (seeds + PK.root), derived lazily
+   * from the three seeds on first use because computing PK.root is expensive.
    * @private
    * @group Implementation
    * @category Serialization
    */
-  private readonly secretKey: Uint8Array;
+  private secretKey?: Uint8Array;
+
+  /**
+   * Whether the key has been cleared from memory
+   * @private
+   */
+  private cleared: boolean = false;
 
   // region Constructors
 
@@ -243,11 +267,8 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
       throw new Error(`PrivateKey length should be ${SlhDsaSha2128sPrivateKey.LENGTH}`);
     }
 
+    // PK.root (and so the full secret key) is derived lazily, see getSecretKey().
     this.threeSeeds = privateKeyHex;
-    // Compute the secret key immediately from the three seeds
-    const threeSeedsBytes = this.threeSeeds.toUint8Array();
-    const keys = slh_dsa_sha2_128s.keygen(threeSeedsBytes);
-    this.secretKey = keys.secretKey;
   }
 
   /**
@@ -272,33 +293,111 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   // region PrivateKey
 
   /**
+   * Checks if the key has been cleared and throws an error if so.
+   * @private
+   */
+  private ensureNotCleared(): void {
+    if (this.cleared) {
+      throw new Error("Private key has been cleared from memory and can no longer be used");
+    }
+  }
+
+  /**
+   * Returns the full noble secret key, deriving PK.root from the seeds and caching it on
+   * first use.
+   * @private
+   */
+  private getSecretKey(): Uint8Array {
+    this.ensureNotCleared();
+    if (this.secretKey === undefined) {
+      this.secretKey = slh_dsa_sha2_128s.keygen(this.threeSeeds.toUint8Array()).secretKey;
+    }
+    return this.secretKey;
+  }
+
+  /**
+   * Overwrites the 48-byte seed and the expanded 64-byte noble secret key with
+   * random bytes and then zeros. After calling this method the key can no
+   * longer sign, derive a public key, or be serialized.
+   *
+   * SECURITY: This is a best-effort window-narrowing tool, NOT a true
+   * zeroization guarantee. It has the same limits as
+   * `Ed25519PrivateKey.clear()`: strings already produced by
+   * `toString()` / `toHexString()` / `toAIP80String()`, intermediates inside
+   * `@noble/post-quantum`, JIT register/stack residue and GC-relocated copies
+   * cannot be reached from JavaScript and survive `clear()`.
+   *
+   * @group Implementation
+   * @category Serialization
+   */
+  clear(): void {
+    if (!this.cleared) {
+      const buffers = [this.threeSeeds.toUint8Array()];
+      if (this.secretKey !== undefined) buffers.push(this.secretKey);
+      for (const keyBytes of buffers) {
+        // Pass 1: Random data
+        crypto.getRandomValues(keyBytes);
+        // Pass 2: Ones pattern (0xFF)
+        keyBytes.fill(0xff);
+        // Pass 3: Random data again
+        crypto.getRandomValues(keyBytes);
+        // Pass 4: Zeros pattern (final state)
+        keyBytes.fill(0);
+      }
+      this.cleared = true;
+    }
+  }
+
+  /**
+   * Returns whether the private key has been cleared from memory.
+   *
+   * @returns true if the key has been cleared, false otherwise
+   * @group Implementation
+   * @category Serialization
+   */
+  isCleared(): boolean {
+    return this.cleared;
+  }
+
+  /**
    * Sign the given message with the private key.
    * This function generates a cryptographic signature for the provided message.
    *
+   * Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context, using the
+   * deterministic variant (`opt_rand = PK.seed`) like the Aptos node and the other Aptos SDKs.
+   *
+   * PERFORMANCE: blocks the calling thread for ~3 s (plus ~0.5 s on the first call to derive
+   * PK.root). See the class documentation for running it in a worker.
+   *
    * @param message - A message in HexInput format to be signed.
    * @returns Signature - The generated signature for the provided message.
+   * @throws Error if the private key has been cleared from memory.
    * @group Implementation
    * @category Serialization
    */
   sign(message: HexInput): SlhDsaSha2128sSignature {
+    const secretKey = this.getSecretKey();
     const messageToSign = convertSigningMessage(message);
     const messageBytes = Hex.fromHexInput(messageToSign).toUint8Array();
-    // Use the pre-computed secret key for fast signing
-    const signatureBytes = slh_dsa_sha2_128s.sign(messageBytes, this.secretKey);
+    // extraEntropy: false selects deterministic signing (opt_rand = PK.seed, FIPS 205 Alg. 19).
+    const signatureBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
     return new SlhDsaSha2128sSignature(signatureBytes);
   }
 
   /**
    * Derive the SlhDsaSha2128sPublicKey from this private key.
-   * The public key is extracted from the pre-computed secret key.
+   *
+   * PERFORMANCE: the first call (or first `sign()`) derives PK.root, which takes ~0.5 s; the
+   * result is cached for later calls.
    *
    * @returns SlhDsaSha2128sPublicKey The derived public key.
+   * @throws Error if the private key has been cleared from memory.
    * @group Implementation
    * @category Serialization
    */
   publicKey(): SlhDsaSha2128sPublicKey {
-    // Use getPublicKey to extract the public key from the secret key
-    const publicKeyBytes = slh_dsa_sha2_128s.getPublicKey(this.secretKey);
+    // getPublicKey returns a copy of PK.seed || PK.root from the (lazily derived) secret key
+    const publicKeyBytes = slh_dsa_sha2_128s.getPublicKey(this.getSecretKey());
     return new SlhDsaSha2128sPublicKey(publicKeyBytes);
   }
 
@@ -307,17 +406,26 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * Returns the 48-byte three seeds (SK seed + PRF seed + PK seed) for serialization.
    *
    * @returns The 48-byte three seeds
+   * @throws Error if the private key has been cleared from memory.
    * @group Implementation
    * @category Serialization
    */
   toUint8Array(): Uint8Array {
+    this.ensureNotCleared();
     return this.threeSeeds.toUint8Array();
   }
 
   /**
    * Get the private key as a string representation.
    *
+   * SECURITY: This returns the AIP-80 encoded private key, i.e. the secret
+   * itself, as an immutable JS string that `clear()` cannot zero. Avoid
+   * calling it on long-lived keys and never log it. `JSON.stringify` and Node's
+   * `util.inspect` (`console.log`) are redacted, but template literals and
+   * string concatenation call `toString()` and are not.
+   *
    * @returns string representation of the private key
+   * @throws Error if the private key has been cleared from memory.
    * @group Implementation
    * @category Serialization
    */
@@ -328,9 +436,13 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   /**
    * Get the private key as a hex string with the 0x prefix.
    *
+   * SECURITY: Same caveat as `toString()`.
+   *
    * @returns string representation of the private key.
+   * @throws Error if the private key has been cleared from memory.
    */
   toHexString(): string {
+    this.ensureNotCleared();
     return this.threeSeeds.toString();
   }
 
@@ -340,9 +452,33 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * [Read about AIP-80](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-80.md)
    *
    * @returns AIP-80 compliant string representation of the private key.
+   * @throws Error if the private key has been cleared from memory.
    */
   toAIP80String(): string {
+    this.ensureNotCleared();
     return PrivateKey.formatPrivateKey(this.threeSeeds.toString(), PrivateKeyVariants.SlhDsaSha2128s);
+  }
+
+  /**
+   * Redacted JSON representation, so `JSON.stringify` of this key (or of an
+   * account holding it) does not dump the secret seed bytes. Use
+   * `toAIP80String()` or `bcsToBytes()` to export the key deliberately.
+   *
+   * @group Implementation
+   * @category Serialization
+   */
+  toJSON(): string {
+    return REDACTED_PRIVATE_KEY;
+  }
+
+  /**
+   * Redacted Node.js `util.inspect` / `console.log` representation.
+   *
+   * @group Implementation
+   * @category Serialization
+   */
+  [Symbol.for("nodejs.util.inspect.custom")](): string {
+    return REDACTED_PRIVATE_KEY;
   }
 
   // endregion
@@ -351,13 +487,13 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
 
   serialize(serializer: Serializer): void {
     // Serialize only the 48-byte three seeds (not the full secret key)
-    serializer.serializeBytes(this.threeSeeds.toUint8Array());
+    serializer.serializeBytes(this.toUint8Array());
   }
 
   static deserialize(deserializer: Deserializer): SlhDsaSha2128sPrivateKey {
     // Deserialize the 48-byte three seeds
     const bytes = deserializer.deserializeBytes();
-    // The constructor will compute the secret key immediately
+    // PK.root is derived lazily on first publicKey()/sign()
     return new SlhDsaSha2128sPrivateKey(bytes, false);
   }
 

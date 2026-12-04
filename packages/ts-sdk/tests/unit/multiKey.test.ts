@@ -1,7 +1,15 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { Deserializer, Ed25519PublicKey, Secp256k1PublicKey, MultiKey } from "../../src/index.js";
+import {
+  Deserializer,
+  Ed25519PublicKey,
+  Ed25519Signature,
+  MultiKey,
+  MultiKeySignature,
+  Secp256k1PublicKey,
+  Serializer,
+} from "../../src/index.js";
 import { KeylessPublicKey } from "../../src/core/crypto/keyless.js";
 import { keylessTestObject, multiKeyTestObject } from "./helper.js";
 
@@ -119,6 +127,32 @@ describe("MultiKey", () => {
     expect(bitmap).toEqual(new Uint8Array(multiKeyTestObject.bitmap));
   });
 
+  it("sizes the bitmap to ceil(numPublicKeys / 8) bytes like aptos-core", () => {
+    const keys = (n: number) =>
+      Array.from({ length: n }, (_, i) => new Ed25519PublicKey(multiKeyTestObject.publicKeys[1 + (i % 2)]));
+    expect(new MultiKey({ publicKeys: keys(8), signaturesRequired: 1 }).createBitmap({ bits: [7] })).toEqual(
+      new Uint8Array([0x01]),
+    );
+    expect(new MultiKey({ publicKeys: keys(9), signaturesRequired: 1 }).createBitmap({ bits: [8] })).toEqual(
+      new Uint8Array([0x00, 0x80]),
+    );
+    expect(new MultiKey({ publicKeys: keys(32), signaturesRequired: 1 }).createBitmap({ bits: [31] })).toEqual(
+      new Uint8Array([0, 0, 0, 0x01]),
+    );
+  });
+
+  it("should throw when a bit is outside the public keys range", () => {
+    const multiKey = new MultiKey({
+      publicKeys: [
+        new Ed25519PublicKey(multiKeyTestObject.publicKeys[1]),
+        new Ed25519PublicKey(multiKeyTestObject.publicKeys[2]),
+      ],
+      signaturesRequired: 1,
+    });
+    expect(() => multiKey.createBitmap({ bits: [2] })).toThrow("out of public keys range");
+    expect(() => multiKey.createBitmap({ bits: [-1] })).toThrow("out of public keys range");
+  });
+
   const keylessPublicKey = KeylessPublicKey.fromJwtAndPepper({
     jwt: keylessTestObject.JWT,
     pepper: keylessTestObject.pepper,
@@ -168,5 +202,35 @@ describe("MultiKey", () => {
           signaturesRequired: 3, // but only 3 signatures required
         }),
     ).not.toThrow();
+  });
+});
+
+describe("MultiKeySignature bitmap length", () => {
+  const sig = new Ed25519Signature(new Uint8Array(64));
+
+  it.each([[new Uint8Array([0xc0])], [new Uint8Array([0x00, 0xc0])], [new Uint8Array([0xc0, 0x00, 0x00, 0x00])]])(
+    "round-trips a %s-byte bitmap as given (aptos-core uses ceil(n / 8) bytes)",
+    (bitmap) => {
+      const multiKeySig = new MultiKeySignature({ signatures: [sig, sig], bitmap });
+      const bytes = multiKeySig.bcsToBytes();
+      const deserializer = new Deserializer(bytes);
+      const deserialized = MultiKeySignature.deserialize(deserializer);
+      deserializer.assertFinished();
+      expect(deserialized.bitmap).toEqual(bitmap);
+      expect(deserialized.bcsToBytes()).toEqual(bytes);
+    },
+  );
+
+  it("rejects empty and over-long bitmaps", () => {
+    expect(() => new MultiKeySignature({ signatures: [], bitmap: new Uint8Array(0) })).toThrow(
+      '"bitmap" length should be between 1 and 4 bytes',
+    );
+    expect(() => new MultiKeySignature({ signatures: [sig], bitmap: new Uint8Array([0x80, 0, 0, 0, 0]) })).toThrow(
+      '"bitmap" length should be between 1 and 4 bytes',
+    );
+    const serializer = new Serializer();
+    serializer.serializeVector([]);
+    serializer.serializeBytes(new Uint8Array(0));
+    expect(() => MultiKeySignature.deserialize(new Deserializer(serializer.toUint8Array()))).toThrow();
   });
 });

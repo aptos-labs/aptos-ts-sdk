@@ -87,6 +87,9 @@ const SPEC_TEST_VECTORS = {
     // Expected bitmap for indices 0 and 2 (same as MultiEd25519)
     bitmapIndices: [0, 2],
     expectedBitmap: new Uint8Array([0xa0, 0x00, 0x00, 0x00]),
+    // MultiKey.createBitmap sizes the bitmap to ceil(numPublicKeys / 8) bytes, like aptos-core's
+    // `MultiKeyAuthenticator` (`BitVec::with_num_bits(public_keys.len())`): 3 keys -> 1 byte.
+    expectedPublicKeyBitmap: new Uint8Array([0xa0]),
   },
 };
 
@@ -297,8 +300,8 @@ describe("Transaction Format Specification Compliance", () => {
 
       const bitmap = multiKey.createBitmap({ bits: SPEC_TEST_VECTORS.multiKey.bitmapIndices });
 
-      // Expected: 10100000 00000000 00000000 00000000 = 0xA0000000
-      expect(bitmap).toEqual(SPEC_TEST_VECTORS.multiKey.expectedBitmap);
+      // Expected: 10100000 = 0xA0 (one byte for three public keys)
+      expect(bitmap).toEqual(SPEC_TEST_VECTORS.multiKey.expectedPublicKeyBitmap);
     });
 
     it("should create correct bitmap for indices [0, 2, 31] (spec example)", () => {
