@@ -184,16 +184,8 @@ export class SingleKeyAccount implements Account, SingleKeySigner {
       case SigningSchemeInput.Secp256k1Ecdsa:
         privateKey = Secp256k1PrivateKey.fromDerivationPath(path, mnemonic);
         break;
-      case SigningSchemeInput.SlhDsaSha2128s: {
-        const handler = getSingleKeySchemeHandler(scheme);
-        if (!handler) {
-          throw new Error(
-            "SLH-DSA-SHA2-128s support is not registered. Import @aptos-labs/ts-sdk/slh-dsa-sha2-128s before deriving an account.",
-          );
-        }
-        privateKey = handler.fromDerivationPath(path, mnemonic);
-        break;
-      }
+      case SigningSchemeInput.SlhDsaSha2128s:
+        throw new Error("Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
       default:
         throw new Error(`Unsupported signature scheme ${scheme}`);
     }

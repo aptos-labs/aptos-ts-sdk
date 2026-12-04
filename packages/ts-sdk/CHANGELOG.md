@@ -10,7 +10,7 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 ## Added
 
-- Add SLH-DSA-SHA2-128s as a supported signature scheme (including `AccountUtils` serialization/deserialization and cross-SDK test vectors).
+- Add SLH-DSA-SHA2-128s as a supported signature scheme (including `AccountUtils` serialization/deserialization and cross-SDK test vectors; mnemonic key derivation is deferred until finalized).
 - Export its primitives from `@aptos-labs/ts-sdk/slh-dsa-sha2-128s` so `@noble/post-quantum` (`0.5.4`) is only pulled into bundles by SLH code paths, with `sideEffects` preserving bare subpath registration imports.
 - Type `MoveStructType` as an ABI-friendly struct (`type`, `fields`, optional `genericTypeParams` and `abilities`) instead of an empty placeholder, and accept `{ vec: MoveValue[] }` values and struct field maps on `MoveValue`.
 
