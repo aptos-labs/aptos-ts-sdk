@@ -14,8 +14,22 @@
 <section class="tsd-panel tsd-comment">
 <div class="tsd-comment tsd-typography"><p>Represents a SLH-DSA-SHA2-128s private key, providing functionality to create, sign messages,
 derive public keys, and serialize/deserialize the key.</p>
+<p>PERFORMANCE: SLH-DSA is slow in pure JavaScript and every operation below runs
+synchronously on the calling thread. Rough single-core timings with <code>@noble/post-quantum</code>:</p>
+<ul>
+<li>constructing, <code>generate()</code>, <code>deserialize()</code>: cheap; only the 48-byte seed is stored.</li>
+<li>first <code>publicKey()</code> or <code>sign()</code>: ~0.5 s to derive PK.root (a full top-layer XMSS tree). The
+result is cached, so later calls skip it. Creating a <code>SingleKeyAccount</code> calls <code>publicKey()</code>.</li>
+<li>each <code>sign()</code>: ~3 s.</li>
+<li><code>SlhDsaSha2128sPublicKey.verifySignature()</code>: a few ms.</li>
+</ul>
+<p>In a browser or a latency-sensitive server, run signing in a Web Worker / <code>worker_threads</code>
+worker (pass the AIP-80 string or the 48 bytes from <code>toUint8Array()</code>, and send back
+<code>signature.toUint8Array()</code>) instead of on the main thread.</p>
+<p>Signing is deterministic (FIPS 205 <code>opt_rand = PK.seed</code>), matching the Aptos node and the
+other Aptos SDKs: the same key and message always produce the same signature.</p>
 </div></section>
-<section class="tsd-panel tsd-hierarchy" data-refl="8362">
+<section class="tsd-panel tsd-hierarchy" data-refl="8368">
 <h4>Hierarchy (<a href="../hierarchy.html#PrivateCode.SlhDsaSha2128sPrivateKey">View Summary</a>)</h4>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><a href="Serializable.html" class="tsd-signature-type tsd-kind-class">Serializable</a>
@@ -26,7 +40,7 @@ derive public keys, and serialize/deserialize the key.</p>
 <ul class="tsd-hierarchy">
 <li><a href="PrivateKey.html" class="tsd-signature-type tsd-kind-class">PrivateKey</a></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L202">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:202</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L219">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:219</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -41,8 +55,11 @@ derive public keys, and serialize/deserialize the key.</p>
 <h3 class="tsd-index-heading tsd-anchor-link" id="implementation-serialization">Implementation - Serialization<a href="#implementation-serialization" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-index-list"><a href="#constructor" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a>
 <a href="#length" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>LENGTH</span></a>
+<a href="#clear" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>clear</span></a>
+<a href="#iscleared" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Cleared</span></a>
 <a href="#publickey" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key</span></a>
 <a href="#sign" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign</span></a>
+<a href="#tojson" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>JSON</span></a>
 <a href="#tostring" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>String</span></a>
 <a href="#touint8array" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Uint8<wbr/>Array</span></a>
 <a href="#generate" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>generate</span></a>
@@ -72,7 +89,7 @@ This function is the TypeScript SDK equivalent of <code>bcs::to_bytes</code> in 
 <aside class="tsd-sources">
 <p>Inherited from <a href="Serializable.html">Serializable</a>.<a href="Serializable.html#bcstobytes">bcsToBytes</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/bcs/serializer.ts#L45">packages/ts-sdk/src/bcs/serializer.ts:45</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/bcs/serializer.ts#L45">packages/ts-sdk/src/bcs/serializer.ts:45</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-inherited">
 <h3 class="tsd-anchor-link" id="bcstohex"><span>bcs<wbr/>To<wbr/>Hex</span><a href="#bcstohex" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-inherited">
@@ -86,7 +103,7 @@ This function provides a Hex representation of the BCS-serialized data for easie
 <aside class="tsd-sources">
 <p>Inherited from <a href="Serializable.html">Serializable</a>.<a href="Serializable.html#bcstohex">bcsToHex</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/bcs/serializer.ts#L58">packages/ts-sdk/src/bcs/serializer.ts:58</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/bcs/serializer.ts#L58">packages/ts-sdk/src/bcs/serializer.ts:58</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Implementation - Serialization"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="implementation-serialization-1">Implementation - Serialization<a href="#implementation-serialization-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -111,28 +128,64 @@ This function provides a Hex representation of the BCS-serialized data for easie
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">SlhDsaSha2128sPrivateKey</a></h4><aside class="tsd-sources">
 <p>Overrides <a href="Serializable.html">Serializable</a>.<a href="Serializable.html#constructor">constructor</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L238">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:238</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L262">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:262</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="length"><code class="tsd-tag">Static</code> <code class="tsd-tag">Readonly</code><span>LENGTH</span><a href="#length" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">LENGTH</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol"> = 48</span></div>
 <div class="tsd-comment tsd-typography"><p>Length of SLH-DSA-SHA2-128s private key (48 bytes: SK seed + PRF seed + PK seed)</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L208">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:208</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L225">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:225</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="clear"><span>clear</span><a href="#clear" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="clear-1"><span class="tsd-kind-call-signature">clear</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">void</span><a href="#clear-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Overwrites the 48-byte seed and the expanded 64-byte noble secret key with
+random bytes and then zeros. After calling this method the key can no
+longer sign, derive a public key, or be serialized.</p>
+<p>SECURITY: This is a best-effort window-narrowing tool, NOT a true
+zeroization guarantee. It has the same limits as
+<code>Ed25519PrivateKey.clear()</code>: strings already produced by
+<code>toString()</code> / <code>toHexString()</code> / <code>toAIP80String()</code>, intermediates inside
+<code>@noble/post-quantum</code>, JIT register/stack residue and GC-relocated copies
+cannot be reached from JavaScript and survive <code>clear()</code>.</p>
+</div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L333">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:333</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="iscleared"><span>is<wbr/>Cleared</span><a href="#iscleared" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="iscleared-1"><span class="tsd-kind-call-signature">isCleared</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">boolean</span><a href="#iscleared-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Returns whether the private key has been cleared from memory.</p>
+</div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">boolean</span></h4><p>true if the key has been cleared, false otherwise</p>
+<aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L358">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:358</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="publickey"><span>public<wbr/>Key</span><a href="#publickey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="publickey-1"><span class="tsd-kind-call-signature">publicKey</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <a href="PrivateCode.SlhDsaSha2128sPublicKey.html" class="tsd-signature-type tsd-kind-class">SlhDsaSha2128sPublicKey</a><a href="#publickey-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Derive the SlhDsaSha2128sPublicKey from this private key.
-The public key is extracted from the pre-computed secret key.</p>
+<div class="tsd-comment tsd-typography"><p>Derive the SlhDsaSha2128sPublicKey from this private key.</p>
+<p>PERFORMANCE: the first call (or first <code>sign()</code>) derives PK.root, which takes ~0.5 s; the
+result is cached for later calls.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <a href="PrivateCode.SlhDsaSha2128sPublicKey.html" class="tsd-signature-type tsd-kind-class">SlhDsaSha2128sPublicKey</a></h4><p>SlhDsaSha2128sPublicKey The derived public key.</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error if the private key has been cleared from memory.</p>
+</div></div><aside class="tsd-sources">
 <p>Implementation of <a href="PrivateKey.html">PrivateKey</a>.<a href="PrivateKey.html#publickey">publicKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L299">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:299</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L398">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:398</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="sign"><span>sign</span><a href="#sign" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -141,6 +194,10 @@ The public key is extracted from the pre-computed secret key.</p>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Sign the given message with the private key.
 This function generates a cryptographic signature for the provided message.</p>
+<p>Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context, using the
+deterministic variant (<code>opt_rand = PK.seed</code>) like the Aptos node and the other Aptos SDKs.</p>
+<p>PERFORMANCE: blocks the calling thread for ~3 s (plus ~0.5 s on the first call to derive
+PK.root). See the class documentation for running it in a worker.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -149,10 +206,27 @@ This function generates a cryptographic signature for the provided message.</p>
 <div class="tsd-comment tsd-typography"><p>A message in HexInput format to be signed.</p>
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="PrivateCode.SlhDsaSha2128sSignature.html" class="tsd-signature-type tsd-kind-class">SlhDsaSha2128sSignature</a></h4><p>Signature - The generated signature for the provided message.</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-1">Throws<a href="#throws-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error if the private key has been cleared from memory.</p>
+</div></div><aside class="tsd-sources">
 <p>Implementation of <a href="PrivateKey.html">PrivateKey</a>.<a href="PrivateKey.html#sign">sign</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L283">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:283</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L378">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:378</a></li></ul></aside></div></li></ul></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="tojson"><span>to<wbr/>JSON</span><a href="#tojson" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="tojson-1"><span class="tsd-kind-call-signature">toJSON</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><a href="#tojson-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Redacted JSON representation, so <code>JSON.stringify</code> of this key (or of an
+account holding it) does not dump the secret seed bytes. Use
+<code>toAIP80String()</code> or <code>bcsToBytes()</code> to export the key deliberately.</p>
+</div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L470">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:470</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="tostring"><span>to<wbr/>String</span><a href="#tostring" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -160,12 +234,21 @@ This function generates a cryptographic signature for the provided message.</p>
 <div class="tsd-signature tsd-anchor-link" id="tostring-1"><span class="tsd-kind-call-signature">toString</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><a href="#tostring-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Get the private key as a string representation.</p>
+<p>SECURITY: This returns the AIP-80 encoded private key, i.e. the secret
+itself, as an immutable JS string that <code>clear()</code> cannot zero. Avoid
+calling it on long-lived keys and never log it. <code>JSON.stringify</code> and Node's
+<code>util.inspect</code> (<code>console.log</code>) are redacted, but template literals and
+string concatenation call <code>toString()</code> and are not.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><p>string representation of the private key</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-2">Throws<a href="#throws-2" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error if the private key has been cleared from memory.</p>
+</div></div><aside class="tsd-sources">
 <p>Overrides <a href="Serializable.html">Serializable</a>.<a href="Serializable.html#tostring">toString</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L324">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:324</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L432">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:432</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="touint8array"><span>to<wbr/>Uint8<wbr/>Array</span><a href="#touint8array" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -176,10 +259,14 @@ This function generates a cryptographic signature for the provided message.</p>
 Returns the 48-byte three seeds (SK seed + PRF seed + PK seed) for serialization.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Uint8Array</span></h4><p>The 48-byte three seeds</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-3">Throws<a href="#throws-3" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error if the private key has been cleared from memory.</p>
+</div></div><aside class="tsd-sources">
 <p>Implementation of <a href="PrivateKey.html">PrivateKey</a>.<a href="PrivateKey.html#touint8array">toUint8Array</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L313">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:313</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L413">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:413</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="generate"><code class="tsd-tag">Static</code><span>generate</span><a href="#generate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -193,7 +280,7 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">SlhDsaSha2128sPrivateKey</a></h4><p>SlhDsaSha2128sPrivateKey - A newly generated SLH-DSA-SHA2-128s private key.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L262">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:262</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L283">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:283</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isprivatekey"><code class="tsd-tag">Static</code><span class="deprecated">is<wbr/>Private<wbr/>Key</span><a href="#isprivatekey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -214,7 +301,7 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <h4 class="tsd-anchor-link" id="deprecated">Deprecated<a href="#deprecated" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>use <code>instanceof SlhDsaSha2128sPrivateKey</code> instead</p>
 </div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L375">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:375</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L511">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:511</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -231,7 +318,7 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">void</span></h4><aside class="tsd-sources">
 <p>Overrides <a href="Serializable.html">Serializable</a>.<a href="Serializable.html#serialize">serialize</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L352">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:352</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L488">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:488</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="toaip80string"><span>to<wbr/>AIP80<wbr/>String</span><a href="#toaip80string" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -242,9 +329,13 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <p><a href="https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-80.md">Read about AIP-80</a></p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><p>AIP-80 compliant string representation of the private key.</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-4">Throws<a href="#throws-4" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error if the private key has been cleared from memory.</p>
+</div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L344">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:344</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L457">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:457</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="tohexstring"><span>to<wbr/>Hex<wbr/>String</span><a href="#tohexstring" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -252,11 +343,16 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <div class="tsd-signature tsd-anchor-link" id="tohexstring-1"><span class="tsd-kind-call-signature">toHexString</span><span class="tsd-signature-symbol">()</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><a href="#tohexstring-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Get the private key as a hex string with the 0x prefix.</p>
+<p>SECURITY: Same caveat as <code>toString()</code>.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><p>string representation of the private key.</p>
-<aside class="tsd-sources">
+
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws-5">Throws<a href="#throws-5" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error if the private key has been cleared from memory.</p>
+</div></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L333">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:333</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L444">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:444</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member tsd-is-inherited">
 <h3 class="tsd-anchor-link" id="tostringwithoutprefix"><span>to<wbr/>String<wbr/>Without<wbr/>Prefix</span><a href="#tostringwithoutprefix" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures tsd-is-inherited">
@@ -269,7 +365,7 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <aside class="tsd-sources">
 <p>Inherited from <a href="Serializable.html">Serializable</a>.<a href="Serializable.html#tostringwithoutprefix">toStringWithoutPrefix</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/bcs/serializer.ts#L67">packages/ts-sdk/src/bcs/serializer.ts:67</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/bcs/serializer.ts#L67">packages/ts-sdk/src/bcs/serializer.ts:67</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="deserialize"><code class="tsd-tag">Static</code><span>deserialize</span><a href="#deserialize" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -282,7 +378,7 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <li><span><span class="tsd-kind-parameter">deserializer</span>: <a href="Deserializer.html" class="tsd-signature-type tsd-kind-class">Deserializer</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">SlhDsaSha2128sPrivateKey</a></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/719e05a58b11fb525813974c026e7b9e05aaafdf/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L357">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:357</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/aptos-labs/aptos-ts-sdk/blob/d64a5550b726ebcffc9e668a8bc79a46ea6af2f4/packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts#L493">packages/ts-sdk/src/core/crypto/slhDsaSha2128s.ts:493</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
@@ -300,7 +396,7 @@ The public key can be derived from these seeds using the publicKey() method.</p>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Implementation - BCS"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Implementation - BCS</summary>
 <div><a href="#bcstobytes" class="tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>bcs<wbr/>To<wbr/>Bytes</span></a><a href="#bcstohex" class="tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>bcs<wbr/>To<wbr/>Hex</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Implementation - Serialization"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Implementation - Serialization</summary>
-<div><a href="#constructor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a><a href="#length"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>LENGTH</span></a><a href="#publickey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key</span></a><a href="#sign"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign</span></a><a href="#tostring"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>String</span></a><a href="#touint8array"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Uint8<wbr/>Array</span></a><a href="#generate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>generate</span></a><a href="#isprivatekey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Private<wbr/>Key</span></a></div></details>
+<div><a href="#constructor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Constructor"><use href="../assets/icons.svg#icon-512"></use></svg><span>constructor</span></a><a href="#length"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>LENGTH</span></a><a href="#clear"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>clear</span></a><a href="#iscleared"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Cleared</span></a><a href="#publickey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>public<wbr/>Key</span></a><a href="#sign"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>sign</span></a><a href="#tojson"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>JSON</span></a><a href="#tostring"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>String</span></a><a href="#touint8array"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Uint8<wbr/>Array</span></a><a href="#generate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>generate</span></a><a href="#isprivatekey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Private<wbr/>Key</span></a></div></details>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
 <div><a href="#serialize"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>serialize</span></a><a href="#toaip80string"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>AIP80<wbr/>String</span></a><a href="#tohexstring"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Hex<wbr/>String</span></a><a href="#tostringwithoutprefix" class="tsd-is-inherited"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>String<wbr/>Without<wbr/>Prefix</span></a><a href="#deserialize"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>deserialize</span></a></div></details></div></details></div>
 <div class="site-menu">
