@@ -13,6 +13,8 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 - Add runnable devnet examples for SLH-DSA account rotation, mixed and all-post-quantum MultiKey and on-chain multisig accounts, MultiKey transaction size limits, migration to an on-chain multisig, multisig ownership by MultiKey accounts, sponsored, multi-agent, and orderless transactions, and Move scripts.
 - Add SLH-DSA-SHA2-128s as a supported signature scheme (including `AccountUtils` serialization/deserialization and cross-SDK test vectors; mnemonic key derivation is deferred until finalized).
 - Export its primitives from `@aptos-labs/ts-sdk/slh-dsa-sha2-128s` so `@noble/post-quantum` (`0.5.4`) is only pulled into bundles by SLH code paths, with `sideEffects` preserving bare subpath registration imports.
+- Add `clear()` / `isCleared()` to `SlhDsaSha2128sPrivateKey`, matching `Ed25519PrivateKey` and `Secp256k1PrivateKey`: it overwrites the 48-byte seed and the expanded 64-byte secret key, and every later `sign`, `publicKey`, `toUint8Array`, `serialize`, and string export throws.
+- Redact `SlhDsaSha2128sPrivateKey` in `JSON.stringify` (`toJSON`) and Node's `util.inspect` / `console.log`, so serializing or logging a `SingleKeyAccount` no longer dumps its seed bytes. `toString()` still returns the AIP-80 private key string, as for the other key types (which are not redacted yet).
 - Type `MoveStructType` as an ABI-friendly struct (`type`, `fields`, optional `genericTypeParams` and `abilities`) instead of an empty placeholder, and accept `{ vec: MoveValue[] }` values and struct field maps on `MoveValue`.
 
 ## Changed

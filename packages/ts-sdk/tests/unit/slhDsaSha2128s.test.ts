@@ -388,3 +388,54 @@ describe("SlhDsaSha2128sPrivateKey key material handling", () => {
     expect(privateKey.publicKey().toUint8Array()).toEqual(publicKeyBefore);
   });
 });
+
+describe("SlhDsaSha2128sPrivateKey clear()", () => {
+  it("zeros the seed and the expanded secret key and is idempotent", () => {
+    const privateKey = SlhDsaSha2128sPrivateKey.generate();
+    const seedBytes = privateKey.toUint8Array();
+    expect(seedBytes.some((b) => b !== 0)).toBe(true);
+    expect(privateKey.isCleared()).toBe(false);
+    privateKey.clear();
+    expect(privateKey.isCleared()).toBe(true);
+    // toUint8Array() now throws, but the captured reference points at the
+    // key's own backing buffer, which must now be zeroed.
+    expect(seedBytes.every((b) => b === 0)).toBe(true);
+    const secretKey = (privateKey as unknown as { secretKey?: Uint8Array }).secretKey;
+    if (secretKey !== undefined) {
+      expect(secretKey.every((b) => b === 0)).toBe(true);
+    }
+    expect(() => privateKey.clear()).not.toThrow();
+  });
+
+  it.each([
+    ["sign", (k: SlhDsaSha2128sPrivateKey) => k.sign(new Uint8Array([1, 2, 3]))],
+    ["publicKey", (k: SlhDsaSha2128sPrivateKey) => k.publicKey()],
+    ["toUint8Array", (k: SlhDsaSha2128sPrivateKey) => k.toUint8Array()],
+    ["toString", (k: SlhDsaSha2128sPrivateKey) => k.toString()],
+    ["toHexString", (k: SlhDsaSha2128sPrivateKey) => k.toHexString()],
+    ["toAIP80String", (k: SlhDsaSha2128sPrivateKey) => k.toAIP80String()],
+    ["bcsToBytes", (k: SlhDsaSha2128sPrivateKey) => k.bcsToBytes()],
+  ])("rejects %s() after clear()", (_label, op) => {
+    const privateKey = new SlhDsaSha2128sPrivateKey(new Uint8Array(SlhDsaSha2128sPrivateKey.LENGTH).fill(7), false);
+    privateKey.clear();
+    expect(() => op(privateKey)).toThrow(/cleared from memory/);
+  });
+});
+
+describe("SlhDsaSha2128sPrivateKey redaction", () => {
+  it("does not leak key material through JSON.stringify or util.inspect", async () => {
+    const { inspect } = await import("node:util");
+    const privateKey = SlhDsaSha2128sPrivateKey.generate();
+    const seedHex = privateKey.toHexString().slice(2);
+    const account = new SingleKeyAccount({ privateKey });
+
+    for (const out of [JSON.stringify(privateKey), JSON.stringify(account), inspect(privateKey), inspect(account)]) {
+      expect(out).not.toContain(seedHex);
+      expect(out).not.toContain("slh-dsa-sha2-128s-priv-");
+    }
+    expect(JSON.stringify(privateKey)).toContain("REDACTED");
+    expect(inspect(privateKey)).toContain("REDACTED");
+    // toString() keeps returning the AIP-80 string (established API across key types).
+    expect(privateKey.toString()).toBe(`slh-dsa-sha2-128s-priv-0x${seedHex}`);
+  });
+});
