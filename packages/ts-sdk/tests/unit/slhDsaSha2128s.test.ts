@@ -357,6 +357,10 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
       const { secretKey } = slh_dsa_sha2_128s.keygen(seedBytes);
       const detSigBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
       expect(Hex.fromHexInput(detSigBytes).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
+
+      // The SDK signing path must produce the chain's deterministic signature byte-for-byte.
+      const sdkSig = new SlhDsaSha2128sPrivateKey(v.seed_hex, false).sign(messageBytes);
+      expect(Hex.fromHexInput(sdkSig.toUint8Array()).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
       expect(createHash("sha256").update(detSigBytes).digest("hex")).toBe(v.deterministic_signature_sha256_hex);
 
       const pk = new SlhDsaSha2128sPublicKey(v.public_key_hex);
@@ -392,6 +396,7 @@ describe("SlhDsaSha2128sPrivateKey key material handling", () => {
 describe("SlhDsaSha2128sPrivateKey clear()", () => {
   it("zeros the seed and the expanded secret key and is idempotent", () => {
     const privateKey = SlhDsaSha2128sPrivateKey.generate();
+    privateKey.publicKey(); // derive and cache the expanded secret key so clear() must wipe it
     const seedBytes = privateKey.toUint8Array();
     expect(seedBytes.some((b) => b !== 0)).toBe(true);
     expect(privateKey.isCleared()).toBe(false);
@@ -401,9 +406,8 @@ describe("SlhDsaSha2128sPrivateKey clear()", () => {
     // key's own backing buffer, which must now be zeroed.
     expect(seedBytes.every((b) => b === 0)).toBe(true);
     const secretKey = (privateKey as unknown as { secretKey?: Uint8Array }).secretKey;
-    if (secretKey !== undefined) {
-      expect(secretKey.every((b) => b === 0)).toBe(true);
-    }
+    expect(secretKey).toHaveLength(64);
+    expect(secretKey?.every((b) => b === 0)).toBe(true);
     expect(() => privateKey.clear()).not.toThrow();
   });
 
@@ -437,5 +441,72 @@ describe("SlhDsaSha2128sPrivateKey redaction", () => {
     expect(inspect(privateKey)).toContain("REDACTED");
     // toString() keeps returning the AIP-80 string (established API across key types).
     expect(privateKey.toString()).toBe(`slh-dsa-sha2-128s-priv-0x${seedHex}`);
+  });
+});
+
+describe("SlhDsaSha2128sPrivateKey lazy key derivation", () => {
+  const internals = (k: SlhDsaSha2128sPrivateKey) => k as unknown as { secretKey?: Uint8Array };
+
+  it("does not derive PK.root when constructing, generating or deserializing", () => {
+    const generated = SlhDsaSha2128sPrivateKey.generate();
+    const fromBytes = new SlhDsaSha2128sPrivateKey(generated.toUint8Array(), false);
+    const deserialized = SlhDsaSha2128sPrivateKey.deserialize(new Deserializer(generated.bcsToBytes()));
+    for (const k of [generated, fromBytes, deserialized]) {
+      expect(internals(k).secretKey).toBeUndefined();
+    }
+  });
+
+  it("derives PK.root once on first publicKey() and caches it", () => {
+    const privateKey = SlhDsaSha2128sPrivateKey.generate();
+    const first = privateKey.publicKey();
+    const cached = internals(privateKey).secretKey;
+    expect(cached).toHaveLength(64);
+    const second = privateKey.publicKey();
+    expect(internals(privateKey).secretKey).toBe(cached);
+    expect(second.toUint8Array()).toEqual(first.toUint8Array());
+    // Mutating a returned public key must not corrupt the cached key.
+    first.toUint8Array().fill(0);
+    expect(privateKey.publicKey().toUint8Array()).toEqual(second.toUint8Array());
+  });
+});
+
+describe("SLH-DSA-SHA2-128s malformed input rejection", () => {
+  it.each([
+    ["AIP-80 prefix with no key", "slh-dsa-sha2-128s-priv-"],
+    ["AIP-80 prefix with odd-length hex", `slh-dsa-sha2-128s-priv-0x${"ab".repeat(47)}a`],
+    ["AIP-80 prefix with non-hex characters", `slh-dsa-sha2-128s-priv-0x${"zz".repeat(48)}`],
+    ["AIP-80 prefix with a short key", `slh-dsa-sha2-128s-priv-0x${"ab".repeat(47)}`],
+    ["AIP-80 prefix with a long key", `slh-dsa-sha2-128s-priv-0x${"ab".repeat(49)}`],
+    ["AIP-80 prefix with a 64-byte FIPS 205 secret key", `slh-dsa-sha2-128s-priv-0x${"ab".repeat(64)}`],
+    ["an Ed25519 AIP-80 prefix", `ed25519-priv-0x${"ab".repeat(48)}`],
+    ["a doubled AIP-80 prefix", `slh-dsa-sha2-128s-priv-slh-dsa-sha2-128s-priv-0x${"ab".repeat(48)}`],
+  ])("rejects a private key with %s", (_label, input) => {
+    expect(() => new SlhDsaSha2128sPrivateKey(input, true)).toThrow();
+    expect(() => new SlhDsaSha2128sPrivateKey(input)).toThrow();
+  });
+
+  it("rejects a 7857-byte signature through BCS (SlhDsaSha2128sSignature and AnySignature)", () => {
+    const serializer = new Serializer();
+    serializer.serializeBytes(new Uint8Array(SlhDsaSha2128sSignature.LENGTH + 1));
+    const bytes = serializer.toUint8Array();
+    expect(() => SlhDsaSha2128sSignature.deserialize(new Deserializer(bytes))).toThrow(
+      `Signature length should be ${SlhDsaSha2128sSignature.LENGTH}, received ${SlhDsaSha2128sSignature.LENGTH + 1}`,
+    );
+
+    const anySerializer = new Serializer();
+    anySerializer.serializeU32AsUleb128(4); // AnySignature::SlhDsa_Sha2_128s
+    anySerializer.serializeBytes(new Uint8Array(SlhDsaSha2128sSignature.LENGTH + 1));
+    expect(() => AnySignature.deserialize(new Deserializer(anySerializer.toUint8Array()))).toThrow(
+      `Signature length should be ${SlhDsaSha2128sSignature.LENGTH}`,
+    );
+  });
+
+  it.each([31, 33, 0])("rejects a %i-byte public key through AnyPublicKey BCS", (length) => {
+    const serializer = new Serializer();
+    serializer.serializeU32AsUleb128(5); // AnyPublicKey::SlhDsa_Sha2_128s
+    serializer.serializeBytes(new Uint8Array(length));
+    expect(() => AnyPublicKey.deserialize(new Deserializer(serializer.toUint8Array()))).toThrow(
+      `PublicKey length should be ${SlhDsaSha2128sPublicKey.LENGTH}, received ${length}`,
+    );
   });
 });
