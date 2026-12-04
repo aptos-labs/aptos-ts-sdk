@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
 import {
+  Account,
   AnyPublicKey,
   AnySignature,
   Deserializer,
@@ -24,7 +25,7 @@ import {
   SlhDsaSha2128sPublicKey,
   SlhDsaSha2128sSignature,
 } from "../../src/slh-dsa-sha2-128s.js";
-import { longTestTimeout } from "./helper.js";
+import { longTestTimeout, wallet } from "./helper.js";
 
 /* eslint-disable max-len */
 describe("SlhDsaSha2128sPublicKey", () => {
@@ -328,18 +329,21 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
     expect(authKey.derivedAddress().toStringLong()).toBe(v.address);
   });
 
-  it("matches mnemonic -> path m/44'/637'/0'/0'/0' -> derived seed / public key / address", () => {
-    const { mnemonic_vector: v } = fixture;
-    const account = SingleKeyAccount.fromDerivationPath({
-      scheme: SigningSchemeInput.SlhDsaSha2128s,
-      path: v.path,
-      mnemonic: v.mnemonic,
-    });
-    expect(Hex.fromHexInput(account.privateKey.toUint8Array()).toStringWithoutPrefix()).toBe(v.seed_hex);
-    expect(Hex.fromHexInput(account.publicKey.publicKey.toUint8Array()).toStringWithoutPrefix()).toBe(v.public_key_hex);
-    expect(Hex.fromHexInput(account.publicKey.bcsToBytes()).toStringWithoutPrefix()).toBe(v.bcs_any_public_key_hex);
-    expect(Hex.fromHexInput(account.publicKey.authKey().toUint8Array()).toStringWithoutPrefix()).toBe(v.auth_key_hex);
-    expect(account.accountAddress.toStringLong()).toBe(v.address);
+  it("rejects key derivation from mnemonic until finalized", () => {
+    expect(() =>
+      SingleKeyAccount.fromDerivationPath({
+        scheme: SigningSchemeInput.SlhDsaSha2128s,
+        path: "m/44'/637'/0'/0'/0'",
+        mnemonic: wallet.mnemonic,
+      }),
+    ).toThrow("Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
+    expect(() =>
+      Account.fromDerivationPath({
+        scheme: SigningSchemeInput.SlhDsaSha2128s,
+        path: "m/44'/637'/0'/0'/0'",
+        mnemonic: wallet.mnemonic,
+      }),
+    ).toThrow("Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
   });
 
   it(

@@ -7,7 +7,6 @@ import type { PrivateKeyInput } from "./singleKey.js";
 
 export type SingleKeySchemeHandler = {
   generate: () => PrivateKeyInput;
-  fromDerivationPath: (path: string, mnemonic: string) => PrivateKeyInput;
   deserializePrivateKey: (deserializer: Deserializer) => PrivateKeyInput;
   isPrivateKey: (value: unknown) => value is PrivateKeyInput;
 };
