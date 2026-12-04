@@ -45,7 +45,7 @@
     "publish-zeta": "pnpm build && npm publish --tag zeta"
   },
   "peerDependencies": {
-    "@aptos-labs/ts-sdk": "^7.3.0"
+    "@aptos-labs/ts-sdk": "^7.3.0 || ^8.0.0"
   },
   "dependencies": {
     "@aptos-labs/confidential-asset-bindings": "^1.1.2",
@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "@aptos-labs/aptos-cli": "^3.0.1",
-    "@aptos-labs/ts-sdk": "workspace:^7.3.0",
+    "@aptos-labs/ts-sdk": "workspace:^",
     "@biomejs/biome": "2.6.8",
     "@types/node": "^22.20.5",
     "@vitest/browser": "^5.1.1",

@@ -8,6 +8,7 @@ For changes to the main Aptos TypeScript SDK (`@aptos-labs/ts-sdk`), see its [CH
 
 ## Changed
 
+- Widen the `@aptos-labs/ts-sdk` peer dependency range to `^7.3.0 || ^8.0.0` (and workspace devDependency to `workspace:^`) for compatibility with `@aptos-labs/ts-sdk` v8.0.0.
 - Update dependencies to latest, including majors: Vitest/`@vitest/{browser,browser-playwright,coverage-v8}` to `^5.1.1` and Vite to `^8.3.8`; Playwright to `^1.65.1`, Biome to `2.6.8`, `@aptos-labs/aptos-cli` to `^3.0.1`, and pnpm to `12.23.0`. Held back: `graphql` stays on `^16.15.0` (17.x is incompatible with `graphql-request@7.4.0`, whose peer range is `14 - 16`) and `@types/node` stays on the 22.x line (`^22.20.5`) to match the pinned Node 22 runtime.
 - Integrate the relocated package into the pnpm/Turbo workspace, including repository metadata, CI, release, publishing, coverage, and documentation paths.
 - Complete migration CI coverage by validating the package's production build and packaged license and by preventing cached formatting, lint, check, and license results.

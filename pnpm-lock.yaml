@@ -64,7 +64,7 @@ importers:
         specifier: ^3.0.1
         version: 3.0.1
       '@aptos-labs/ts-sdk':
-        specifier: workspace:^7.3.0
+        specifier: workspace:^
         version: link:../ts-sdk
       '@biomejs/biome':
         specifier: 2.6.8
