@@ -374,3 +374,17 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
     longTestTimeout,
   );
 });
+
+describe("SlhDsaSha2128sPrivateKey key material handling", () => {
+  it("does not alias the caller's Uint8Array", () => {
+    const original = new Uint8Array(SlhDsaSha2128sPrivateKey.LENGTH).map((_, i) => i + 1);
+    const input = original.slice();
+    const privateKey = new SlhDsaSha2128sPrivateKey(input, false);
+    const publicKeyBefore = privateKey.publicKey().toUint8Array().slice();
+    // Caller wipes its buffer: the key must keep its own copy.
+    input.fill(0);
+    expect(privateKey.toUint8Array()).toEqual(original);
+    expect(privateKey.bcsToBytes().slice(1)).toEqual(original);
+    expect(privateKey.publicKey().toUint8Array()).toEqual(publicKeyBefore);
+  });
+});

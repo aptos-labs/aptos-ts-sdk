@@ -250,6 +250,21 @@ describe("Ed25519PrivateKey", () => {
       expect(publicKey.verifyBytes({ message: new Uint8Array([0xca, 0xfe]), signature: legacySig })).toBe(true);
     });
 
+    it("does not alias the caller's Uint8Array", () => {
+      const original = Ed25519PrivateKey.generate().toUint8Array().slice();
+      const input = original.slice();
+      const privateKey = new Ed25519PrivateKey(input, false);
+      const publicKeyBefore = privateKey.publicKey().toUint8Array().slice();
+      // Caller wipes its buffer: the key must keep its own copy.
+      input.fill(0);
+      expect(privateKey.toUint8Array()).toEqual(original);
+      expect(privateKey.publicKey().toUint8Array()).toEqual(publicKeyBefore);
+      // And clearing the key must not touch the caller's buffer.
+      const input2 = original.slice();
+      new Ed25519PrivateKey(input2, false).clear();
+      expect(input2).toEqual(original);
+    });
+
     it("signBytes throws after clear()", () => {
       const privateKey = Ed25519PrivateKey.generate();
       privateKey.clear();
