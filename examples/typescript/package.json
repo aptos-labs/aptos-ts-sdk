@@ -43,6 +43,7 @@
     "post_quantum_multikey_size_limit": "tsx post_quantum_multikey_size_limit.ts",
     "post_quantum_multikey_to_multisig": "tsx post_quantum_multikey_to_multisig.ts",
     "post_quantum_multisig_multikey_owners": "tsx post_quantum_multisig_multikey_owners.ts",
+    "post_quantum_transactions": "tsx post_quantum_transactions.ts",
     "transaction_with_predefined_abi": "tsx transaction_with_predefined_abi.ts",
     "server_signs_and_submit": "tsx sponsored_transactions/server_signs_and_submit.ts",
     "server_as_sponsor": "tsx sponsored_transactions/server_as_sponsor.ts",
