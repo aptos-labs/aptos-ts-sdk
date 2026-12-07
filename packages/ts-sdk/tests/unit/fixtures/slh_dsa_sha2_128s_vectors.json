@@ -11,6 +11,15 @@
     "auth_key_hex": "3b1d2b05c33c7769bc4728a66ef23ed5ac3f50a08166a6bbecf73cc2856b2b22",
     "address": "0x3b1d2b05c33c7769bc4728a66ef23ed5ac3f50a08166a6bbecf73cc2856b2b22"
   },
+  "mnemonic_vector": {
+    "mnemonic": "shoot island position soft burden budget tooth cruel issue economy destroy above",
+    "path": "m/44'/637'/0'/0'/0'",
+    "seed_hex": "3aa839e49a7bae773b7e3e5eb023c3eef67e6d4f8bb307f579094f3ff496df6aea77305e3fd04e91643fc46081655da0",
+    "public_key_hex": "ea77305e3fd04e91643fc46081655da03644c76037dd37ae08cfe33fd5fc3af2",
+    "bcs_any_public_key_hex": "0520ea77305e3fd04e91643fc46081655da03644c76037dd37ae08cfe33fd5fc3af2",
+    "auth_key_hex": "4d089392ed14c4f0636ea625c114ea40318fc0df6e7a52a489d783b7acd6a589",
+    "address": "0x4d089392ed14c4f0636ea625c114ea40318fc0df6e7a52a489d783b7acd6a589"
+  },
   "signature_vector": {
     "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
     "public_key_hex": "202122232425262728292a2b2c2d2e2f990ce6298792b128846a8e4a3a68954c",

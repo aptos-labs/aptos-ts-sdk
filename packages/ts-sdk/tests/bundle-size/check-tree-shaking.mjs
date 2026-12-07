@@ -257,9 +257,18 @@ try {
     "SLH-DSA account generation works after importing the opt-in entry",
     account.privateKey.toUint8Array().length === 48,
   );
+  const derived = Account.fromDerivationPath({
+    scheme: SigningSchemeInput.SlhDsaSha2128s,
+    path: "m/44'/637'/0'/0'/0'",
+    mnemonic: "shoot island position soft burden budget tooth cruel issue economy destroy above",
+  });
+  check(
+    "SLH-DSA account derivation works after importing the opt-in entry",
+    derived.accountAddress.toStringLong() === "0x4d089392ed14c4f0636ea625c114ea40318fc0df6e7a52a489d783b7acd6a589",
+  );
 } catch (error) {
   check(
-    "SLH-DSA account generation works after importing the opt-in entry",
+    "SLH-DSA account generation and derivation work after importing the opt-in entry",
     false,
     error instanceof Error ? error.message : String(error),
   );

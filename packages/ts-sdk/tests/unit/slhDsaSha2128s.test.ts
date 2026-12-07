@@ -329,21 +329,29 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
     expect(authKey.derivedAddress().toStringLong()).toBe(v.address);
   });
 
-  it("rejects key derivation from mnemonic until finalized", () => {
-    expect(() =>
-      SingleKeyAccount.fromDerivationPath({
-        scheme: SigningSchemeInput.SlhDsaSha2128s,
-        path: "m/44'/637'/0'/0'/0'",
-        mnemonic: wallet.mnemonic,
-      }),
-    ).toThrow("Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
-    expect(() =>
-      Account.fromDerivationPath({
-        scheme: SigningSchemeInput.SlhDsaSha2128s,
-        path: "m/44'/637'/0'/0'/0'",
-        mnemonic: wallet.mnemonic,
-      }),
-    ).toThrow("Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
+  it("matches mnemonic -> path m/44'/637'/0'/0'/0' -> derived seed / public key / address", () => {
+    const { mnemonic_vector: v } = fixture;
+    const singleKeyAccount = SingleKeyAccount.fromDerivationPath({
+      scheme: SigningSchemeInput.SlhDsaSha2128s,
+      path: v.path,
+      mnemonic: v.mnemonic,
+    });
+    const account = Account.fromDerivationPath({
+      scheme: SigningSchemeInput.SlhDsaSha2128s,
+      path: v.path,
+      mnemonic: v.mnemonic,
+    });
+
+    for (const derived of [singleKeyAccount, account]) {
+      expect(derived).toBeInstanceOf(SingleKeyAccount);
+      expect(Hex.fromHexInput(derived.privateKey.toUint8Array()).toStringWithoutPrefix()).toBe(v.seed_hex);
+      expect(Hex.fromHexInput(derived.publicKey.publicKey.toUint8Array()).toStringWithoutPrefix()).toBe(
+        v.public_key_hex,
+      );
+      expect(Hex.fromHexInput(derived.publicKey.bcsToBytes()).toStringWithoutPrefix()).toBe(v.bcs_any_public_key_hex);
+      expect(Hex.fromHexInput(derived.publicKey.authKey().toUint8Array()).toStringWithoutPrefix()).toBe(v.auth_key_hex);
+      expect(derived.accountAddress.toStringLong()).toBe(v.address);
+    }
   });
 
   it(
@@ -447,11 +455,12 @@ describe("SlhDsaSha2128sPrivateKey redaction", () => {
 describe("SlhDsaSha2128sPrivateKey lazy key derivation", () => {
   const internals = (k: SlhDsaSha2128sPrivateKey) => k as unknown as { secretKey?: Uint8Array };
 
-  it("does not derive PK.root when constructing, generating or deserializing", () => {
+  it("does not derive PK.root when constructing, generating, deriving from path, or deserializing", () => {
     const generated = SlhDsaSha2128sPrivateKey.generate();
     const fromBytes = new SlhDsaSha2128sPrivateKey(generated.toUint8Array(), false);
+    const derived = SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", wallet.mnemonic);
     const deserialized = SlhDsaSha2128sPrivateKey.deserialize(new Deserializer(generated.bcsToBytes()));
-    for (const k of [generated, fromBytes, deserialized]) {
+    for (const k of [generated, fromBytes, derived, deserialized]) {
       expect(internals(k).secretKey).toBeUndefined();
     }
   });

@@ -184,6 +184,26 @@ describe("Account", () => {
       });
       expect(newAccount.accountAddress.toString()).toEqual(address);
     });
+
+    it("throws a helpful error when deriving an SLH-DSA-SHA2-128s account before registering the scheme", () => {
+      const { mnemonic, path } = wallet;
+      const expectedError =
+        "SLH-DSA-SHA2-128s support is not registered. Import @aptos-labs/ts-sdk/slh-dsa-sha2-128s before deriving an account.";
+      expect(() =>
+        Account.fromDerivationPath({
+          path,
+          mnemonic,
+          scheme: SigningSchemeInput.SlhDsaSha2128s,
+        }),
+      ).toThrow(expectedError);
+      expect(() =>
+        SingleKeyAccount.fromDerivationPath({
+          path,
+          mnemonic,
+          scheme: SigningSchemeInput.SlhDsaSha2128s,
+        }),
+      ).toThrow(expectedError);
+    });
   });
 
   describe("sign and verify", () => {
