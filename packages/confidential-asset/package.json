@@ -14,7 +14,7 @@
     "url": "git+https://github.com/aptos-labs/aptos-ts-sdk.git",
     "directory": "packages/confidential-asset"
   },
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
