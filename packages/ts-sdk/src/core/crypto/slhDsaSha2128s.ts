@@ -251,7 +251,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * The SLH-DSA-SHA2-128s key seed to use for BIP-32 compatibility
    * See more {@link https://github.com/satoshilabs/slips/blob/master/slip-0010.md}
    *
-   * TODO: This is not standardized... AFAIK.
+   * Note: This is not standardized but is described in AIP-137.
    *
    * @group Implementation
    * @category Serialization
