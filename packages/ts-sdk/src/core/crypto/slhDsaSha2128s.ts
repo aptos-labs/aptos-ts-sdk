@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
+import * as bip39 from "@scure/bip39";
+import { wordlist as englishWordlist } from "@scure/bip39/wordlists/english.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { Deserializer, Serializable, Serializer } from "../../bcs/index.js";
 import {
@@ -30,6 +32,14 @@ function isValidSlhDsaDerivationPath(path: string): boolean {
     const index = Number(segment);
     return Number.isSafeInteger(index) && index >= 0 && index < HARDENED_OFFSET;
   });
+}
+
+function normalizeMnemonic(mnemonic: string): string {
+  return mnemonic
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.toLowerCase())
+    .join(" ");
 }
 
 /**
@@ -313,14 +323,15 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   }
 
   /**
-   * Derives a private key from a mnemonic seed phrase using a specified BIP44 path.
-   * To derive multiple keys from the same phrase, change the path
+   * Derives a private key from a BIP-39 English mnemonic seed phrase using a specified BIP44 path.
+   * To derive multiple keys from the same phrase, change the path.
    *
    * IMPORTANT: SLH-DSA-SHA2-128s supports hardened derivation only, as it lacks a key homomorphism, making non-hardened derivation impossible.
+   * Unlike legacy Ed25519/Secp256k1 derivation, this validates the normalized mnemonic against the BIP-39 English wordlist and checksum.
    *
    * @param path - The BIP44 path used for key derivation.
-   * @param mnemonics - The mnemonic seed phrase from which the key will be derived.
-   * @throws Error if the provided path is not a valid hardened path.
+   * @param mnemonics - The BIP-39 English mnemonic seed phrase from which the key will be derived.
+   * @throws Error if the provided path is not a valid hardened path or if the mnemonic is not a valid BIP-39 English phrase.
    * @group Implementation
    * @category Serialization
    */
@@ -328,7 +339,11 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
     if (!isValidSlhDsaDerivationPath(path)) {
       throw new Error(`Invalid derivation path ${path}`);
     }
-    return SlhDsaSha2128sPrivateKey.fromDerivationPathInner(path, mnemonicToSeed(mnemonics));
+    const normalizedMnemonic = normalizeMnemonic(mnemonics);
+    if (!bip39.validateMnemonic(normalizedMnemonic, englishWordlist)) {
+      throw new Error("Invalid BIP-39 mnemonic phrase");
+    }
+    return SlhDsaSha2128sPrivateKey.fromDerivationPathInner(path, mnemonicToSeed(normalizedMnemonic));
   }
 
   /**

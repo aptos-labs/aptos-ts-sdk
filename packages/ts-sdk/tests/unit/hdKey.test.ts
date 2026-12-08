@@ -248,5 +248,24 @@ describe("Hierarchical Deterministic Key (hdkey)", () => {
         );
       }
     });
+
+    it("fromDerivationPath rejects mnemonics with invalid BIP-39 checksums, unknown words, or wrong length", () => {
+      const invalidMnemonics = [
+        // 12 valid English BIP-39 words, invalid checksum (last word changed from "above" to "abandon")
+        "shoot island position soft burden budget tooth cruel issue economy destroy abandon",
+        // Unknown word not in the BIP-39 English wordlist
+        "shoot island position soft burden budget tooth cruel issue economy destroy notaword",
+        // Wrong word count (11 words)
+        "shoot island position soft burden budget tooth cruel issue economy destroy",
+        // Empty / whitespace-only input
+        "",
+        "   ",
+      ];
+      for (const mnemonic of invalidMnemonics) {
+        expect(() => SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", mnemonic)).toThrow(
+          "Invalid BIP-39 mnemonic phrase",
+        );
+      }
+    });
   });
 });

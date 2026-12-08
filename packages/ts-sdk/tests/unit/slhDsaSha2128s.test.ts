@@ -354,6 +354,25 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
     }
   });
 
+  it("rejects invalid BIP-39 checksum mnemonics through Account and SingleKeyAccount", () => {
+    const invalidChecksumMnemonic =
+      "shoot island position soft burden budget tooth cruel issue economy destroy abandon";
+    expect(() =>
+      Account.fromDerivationPath({
+        scheme: SigningSchemeInput.SlhDsaSha2128s,
+        path: "m/44'/637'/0'/0'/0'",
+        mnemonic: invalidChecksumMnemonic,
+      }),
+    ).toThrow("Invalid BIP-39 mnemonic phrase");
+    expect(() =>
+      SingleKeyAccount.fromDerivationPath({
+        scheme: SigningSchemeInput.SlhDsaSha2128s,
+        path: "m/44'/637'/0'/0'/0'",
+        mnemonic: invalidChecksumMnemonic,
+      }),
+    ).toThrow("Invalid BIP-39 mnemonic phrase");
+  });
+
   it(
     "matches and verifies deterministic FIPS 205 signature vector",
     () => {

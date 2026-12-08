@@ -6,7 +6,7 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 ## Added
 
-- Restore SLIP-0010/BIP-44 mnemonic key derivation for SLH-DSA-SHA2-128s (`SlhDsaSha2128sPrivateKey.fromDerivationPath`, `SingleKeyAccount.fromDerivationPath`, and `Account.fromDerivationPath` with `SigningSchemeInput.SlhDsaSha2128s`).
+- Restore SLIP-0010/BIP-44 mnemonic key derivation for SLH-DSA-SHA2-128s (`SlhDsaSha2128sPrivateKey.fromDerivationPath`, `SingleKeyAccount.fromDerivationPath`, and `Account.fromDerivationPath` with `SigningSchemeInput.SlhDsaSha2128s`), with BIP-39 English wordlist and checksum validation isolated to the `@aptos-labs/ts-sdk/slh-dsa-sha2-128s` subpath.
 
 # 8.0.0 (2026-12-03)
 

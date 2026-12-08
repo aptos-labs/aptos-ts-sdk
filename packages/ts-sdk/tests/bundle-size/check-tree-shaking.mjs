@@ -227,6 +227,10 @@ for (const entry of ["index.js", "functions/account.js", "core/crypto/index.js"]
     `${entry} does not statically import @noble/post-quantum`,
     ![...externals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
   );
+  check(
+    `${entry} does not statically import @scure/bip39/wordlists/*`,
+    ![...externals].some((s) => s.startsWith("@scure/bip39/wordlists/")),
+  );
 }
 
 const slhExternals = collectStaticExternals("slh-dsa-sha2-128s.js");
