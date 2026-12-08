@@ -381,8 +381,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
     const threeSeeds = new Uint8Array(SlhDsaSha2128sPrivateKey.LENGTH);
     threeSeeds.set(privateKey, 0); // First 32 bytes from the derived secret key
 
-    // TODO: We would need to reason about the security of this.
-    // e.g., is it okay to treat the chain code as public?
+    // See [AIP-137](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-137-post-quantum-aptos-accounts-via-slh-dsa-sha2-128s.md#support-for-slip-0010-hd-wallets) for why it is okay to rely partially on the chain code here.
     threeSeeds.set(finalChainCode.slice(0, 16), 32); // Last 16 bytes from the derived chain code
 
     return new SlhDsaSha2128sPrivateKey(threeSeeds, false);
