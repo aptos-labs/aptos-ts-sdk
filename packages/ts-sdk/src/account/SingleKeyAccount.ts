@@ -167,7 +167,7 @@ export class SingleKeyAccount implements Account, SingleKeySigner {
    *
    * @param args - The arguments for deriving the account.
    * @param args.scheme - The signature scheme to derive the private key with. Defaults to Ed25519.
-   * @param args.path - The BIP44 derive hardened path (e.g. m/44'/637'/0'/0'/0') for Ed25519, or non-hardened path
+   * @param args.path - The BIP44 derive hardened path (e.g. m/44'/637'/0'/0'/0') for Ed25519 or SLH-DSA-SHA2-128s, or non-hardened path
    * (e.g. m/44'/637'/0'/0/0) for secp256k1.
    * Detailed description: {@link https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki}
    * @param args.mnemonic - The mnemonic seed phrase of the account.
@@ -184,10 +184,20 @@ export class SingleKeyAccount implements Account, SingleKeySigner {
       case SigningSchemeInput.Secp256k1Ecdsa:
         privateKey = Secp256k1PrivateKey.fromDerivationPath(path, mnemonic);
         break;
-      case SigningSchemeInput.SlhDsaSha2128s:
-        throw new Error("Key derivation from a derivation path is not supported for SLH-DSA-SHA2-128s.");
-      default:
-        throw new Error(`Unsupported signature scheme ${scheme}`);
+      case SigningSchemeInput.SlhDsaSha2128s: {
+        const handler = getSingleKeySchemeHandler(scheme);
+        if (!handler) {
+          throw new Error(
+            "SLH-DSA-SHA2-128s support is not registered. Import @aptos-labs/ts-sdk/slh-dsa-sha2-128s before deriving an account.",
+          );
+        }
+        privateKey = handler.fromDerivationPath(path, mnemonic);
+        break;
+      }
+      default: {
+        const exhaustiveCheck: never = scheme;
+        throw new Error(`Unsupported signature scheme ${exhaustiveCheck}`);
+      }
     }
     return new SingleKeyAccount({ privateKey });
   }

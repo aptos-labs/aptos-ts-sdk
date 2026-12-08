@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
+import * as bip39 from "@scure/bip39";
+import { wordlist as englishWordlist } from "@scure/bip39/wordlists/english.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { Deserializer, Serializable, Serializer } from "../../bcs/index.js";
 import {
@@ -13,11 +15,32 @@ import {
 } from "../../types/index.js";
 import { Hex } from "../hex.js";
 import { registerPublicKeyVariant, registerSignatureVariant } from "./anyKeyRegistry.js";
+import { CKDPriv, deriveKey, HARDENED_OFFSET, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { PublicKey } from "./publicKey.js";
 import { Signature } from "./signature.js";
 import { registerSingleKeyScheme } from "./singleKeySchemeRegistry.js";
 import { convertSigningMessage } from "./utils.js";
+
+const SLH_DSA_HARDENED_PATH_REGEX = /^m\/44'\/637'\/[0-9]+'\/[0-9]+'\/[0-9]+'$/;
+
+function isValidSlhDsaDerivationPath(path: string): boolean {
+  if (!SLH_DSA_HARDENED_PATH_REGEX.test(path)) {
+    return false;
+  }
+  return splitPath(path).every((segment) => {
+    const index = Number(segment);
+    return Number.isSafeInteger(index) && index >= 0 && index < HARDENED_OFFSET;
+  });
+}
+
+function normalizeMnemonic(mnemonic: string): string {
+  return mnemonic
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.toLowerCase())
+    .join(" ");
+}
 
 /**
  * Represents a SLH-DSA-SHA2-128s public key.
@@ -201,7 +224,7 @@ const REDACTED_PRIVATE_KEY = "SlhDsaSha2128sPrivateKey([REDACTED])";
  *
  * PERFORMANCE: SLH-DSA is slow in pure JavaScript and every operation below runs
  * synchronously on the calling thread. Rough single-core timings with `@noble/post-quantum`:
- * - constructing, `generate()`, `deserialize()`: cheap; only the 48-byte seed is stored.
+ * - constructing, `generate()`, `fromDerivationPath()`, `deserialize()`: cheap; only the 48-byte seed is stored.
  * - first `publicKey()` or `sign()`: ~0.5 s to derive PK.root (a full top-layer XMSS tree). The
  *   result is cached, so later calls skip it. Creating a `SingleKeyAccount` calls `publicKey()`.
  * - each `sign()`: ~3 s.
@@ -223,6 +246,17 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * @category Serialization
    */
   static readonly LENGTH: number = 48;
+
+  /**
+   * The SLH-DSA-SHA2-128s key seed to use for BIP-32 compatibility
+   * See more {@link https://github.com/satoshilabs/slips/blob/master/slip-0010.md}
+   *
+   * Note: This is not standardized but is described in AIP-137.
+   *
+   * @group Implementation
+   * @category Serialization
+   */
+  static readonly SLIP_0010_SEED = "SLH-DSA-SHA2-128s seed";
 
   /**
    * The 48-byte three seeds (SK seed + PRF seed + PK seed) used for serialization
@@ -286,6 +320,71 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
     crypto.getRandomValues(threeSeeds);
     const privateKey = new SlhDsaSha2128sPrivateKey(threeSeeds, false);
     return privateKey;
+  }
+
+  /**
+   * Derives a private key from a BIP-39 English mnemonic seed phrase using a specified BIP44 path.
+   * To derive multiple keys from the same phrase, change the path.
+   *
+   * IMPORTANT: SLH-DSA-SHA2-128s supports hardened derivation only, as it lacks a key homomorphism, making non-hardened derivation impossible.
+   * Unlike legacy Ed25519/Secp256k1 derivation, this validates the normalized mnemonic against the BIP-39 English wordlist and checksum.
+   *
+   * @param path - The BIP44 path used for key derivation.
+   * @param mnemonics - The BIP-39 English mnemonic seed phrase from which the key will be derived.
+   * @throws Error if the provided path is not a valid hardened path or if the mnemonic is not a valid BIP-39 English phrase.
+   * @group Implementation
+   * @category Serialization
+   */
+  static fromDerivationPath(path: string, mnemonics: string): SlhDsaSha2128sPrivateKey {
+    if (!isValidSlhDsaDerivationPath(path)) {
+      throw new Error(`Invalid derivation path ${path}`);
+    }
+    const normalizedMnemonic = normalizeMnemonic(mnemonics);
+    if (!bip39.validateMnemonic(normalizedMnemonic, englishWordlist)) {
+      throw new Error("Invalid BIP-39 mnemonic phrase");
+    }
+    return SlhDsaSha2128sPrivateKey.fromDerivationPathInner(path, mnemonicToSeed(normalizedMnemonic));
+  }
+
+  /**
+   * Derives a child private key from a given BIP44 path and seed.
+   *
+   * We derive our 48-byte SLH-DSA key (three 16-byte seeds) from:
+   *  - the 32-byte, BIP-32-derived, secret key
+   *  - the first 16 bytes of the BIP-32-derived chain code
+   *
+   * @param path - The BIP44 path used for key derivation.
+   * @param seed - The seed phrase created by the mnemonics, represented as a Uint8Array.
+   * @param offset - The offset used for key derivation, defaults to HARDENED_OFFSET.
+   * @returns An instance of SlhDsaSha2128sPrivateKey derived from the specified path and seed.
+   * @group Implementation
+   * @category Serialization
+   */
+  private static fromDerivationPathInner(
+    path: string,
+    seed: Uint8Array,
+    offset = HARDENED_OFFSET,
+  ): SlhDsaSha2128sPrivateKey {
+    const { key, chainCode } = deriveKey(SlhDsaSha2128sPrivateKey.SLIP_0010_SEED, seed);
+
+    const segments = splitPath(path).map((el) => parseInt(el, 10));
+
+    // Derive the child key based on the path
+    const { key: privateKey, chainCode: finalChainCode } = segments.reduce(
+      (parentKeys, segment) => CKDPriv(parentKeys, segment + offset),
+      {
+        key,
+        chainCode,
+      },
+    );
+
+    const threeSeeds = new Uint8Array(SlhDsaSha2128sPrivateKey.LENGTH);
+    threeSeeds.set(privateKey, 0); // First 32 bytes from the derived secret key
+
+    // See [AIP-137](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-137-post-quantum-aptos-accounts-via-slh-dsa-sha2-128s.md#support-for-slip-0010-hd-wallets) for why it is okay to rely partially on the chain code here.
+    threeSeeds.set(finalChainCode.slice(0, 16), 32); // Last 16 bytes from the derived chain code
+
+    return new SlhDsaSha2128sPrivateKey(threeSeeds, false);
   }
 
   // endregion
@@ -605,6 +704,7 @@ registerSignatureVariant(
 
 registerSingleKeyScheme(SigningSchemeInput.SlhDsaSha2128s, {
   generate: () => SlhDsaSha2128sPrivateKey.generate(),
+  fromDerivationPath: (path, mnemonic) => SlhDsaSha2128sPrivateKey.fromDerivationPath(path, mnemonic),
   deserializePrivateKey: (deserializer) => SlhDsaSha2128sPrivateKey.deserialize(deserializer),
   isPrivateKey: (value): value is SlhDsaSha2128sPrivateKey => value instanceof SlhDsaSha2128sPrivateKey,
 });
