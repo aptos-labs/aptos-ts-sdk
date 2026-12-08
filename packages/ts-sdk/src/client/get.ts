@@ -191,31 +191,22 @@ export async function paginateWithCursor<Req extends Record<string, any>, Res ex
   return out;
 }
 
-/// This function is a helper for paginating using a function wrapping an API using offset instead of start
+/** Follows an opaque fullnode cursor until the requested limit or the last page. */
 export async function paginateWithObfuscatedCursor<Req extends Record<string, any>, Res extends Array<{}>>(
   options: GetAptosRequestOptions,
 ): Promise<Res> {
   let out: Res = [] as unknown as Res;
   let cursor: string | undefined;
-  const requestParams = options.params as { start?: string; limit?: number };
+  const requestParams = { ...options.params };
   const totalLimit = requestParams.limit;
   do {
-    const { response, cursor: newCursor } = await getPageWithObfuscatedCursor<Req, Res>({ ...options });
-
-    /**
-     * the cursor is a "state key" from the API perspective. Client
-     * should not need to "care" what it represents but just use it
-     * to query the next chunk of data.
-     */
-    cursor = newCursor;
+    const page = await getPageWithObfuscatedCursor<Req, Res>({ ...options, params: requestParams });
+    cursor = page.cursor;
     // Use concat instead of push(...) for better performance with large arrays
-    out = out.concat(response.data) as Res;
-    if (options?.params) {
-      options.params.start = cursor;
-    }
+    out = out.concat(page.response.data) as Res;
+    requestParams.cursor = cursor;
 
-    // Re-evaluate length
-    if (totalLimit !== undefined) {
+    if (typeof totalLimit === "number") {
       const newLimit = totalLimit - out.length;
       if (newLimit <= 0) {
         break;
@@ -229,15 +220,17 @@ export async function paginateWithObfuscatedCursor<Req extends Record<string, an
 export async function getPageWithObfuscatedCursor<Req extends Record<string, any>, Res extends Array<{}>>(
   options: GetAptosRequestOptions,
 ): Promise<{ response: AptosResponse<Req, Res>; cursor: string | undefined }> {
-  const requestParams: { start?: string; limit?: number } = {};
+  const { cursor: start, limit, ledger_version: ledgerVersion } = options.params ?? {};
+  const requestParams: { start?: string; limit?: number; ledger_version?: AnyNumber } = {};
 
-  // Drop any other values
-  // TODO: Throw error if cursor is not a string
-  if (typeof options.params?.cursor === "string") {
-    requestParams.start = options.params.cursor;
+  if (typeof start === "string") {
+    requestParams.start = start;
   }
-  if (typeof options.params?.limit === "number") {
-    requestParams.limit = options.params.limit;
+  if (typeof limit === "number") {
+    requestParams.limit = limit;
+  }
+  if (typeof ledgerVersion === "number" || typeof ledgerVersion === "bigint") {
+    requestParams.ledger_version = ledgerVersion;
   }
 
   const response = await getAptosFullNode<Req, Res>({

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import { Aptos } from "../../../src/api/aptos.js";
 import { createMockClient, expectRequest } from "../../helpers/mockClient.js";
 import { Network } from "../../../src/utils/apiEndpoints.js";
 import {
@@ -88,12 +89,31 @@ describe("client/get helpers (mocked client)", () => {
       aptosConfig: mock.config,
       originMethod: "getTransactions",
       path: "transactions",
-      params: { cursor: "abc", limit: 25 },
+      params: { cursor: "abc", limit: 25, ledger_version: 42n },
     });
 
     expect(response.data).toEqual([{ version: "9" }]);
     expect(cursor).toBe("next");
-    expect(mock.requests[0]?.params).toEqual({ start: "abc", limit: 25 });
+    expect(mock.requests[0]?.params).toEqual({ start: "abc", limit: 25, ledger_version: 42n });
+  });
+
+  it("gets all account module pages at the requested ledger version", async () => {
+    const mock = createMockClient();
+    const firstModule = { bytecode: "0x01" };
+    const secondModule = { bytecode: "0x02" };
+    mock.enqueue({ data: [firstModule], headers: { "x-aptos-cursor": "page-2" } });
+    mock.enqueue({ data: [secondModule] });
+
+    const modules = await new Aptos(mock.config).getAccountModules({
+      accountAddress: "0x1",
+      options: { limit: 3, ledgerVersion: 42n },
+    });
+
+    expect(modules).toEqual([firstModule, secondModule]);
+    expect(mock.requests.map(({ params }) => params)).toEqual([
+      { limit: 3, ledger_version: 42n },
+      { start: "page-2", limit: 2, ledger_version: 42n },
+    ]);
   });
 
   it("paginateWithObfuscatedCursor stops early when total limit is satisfied", async () => {

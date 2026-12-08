@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Fixed
+
+- Advance the cursor when fetching account modules or resources across pages and preserve the requested ledger version.
+
 # 8.0.0 (2026-12-03)
 
 > **Upgrade Guide**: See [UPGRADE_GUIDE_8.0.0.md](../../upgrade-guides/UPGRADE_GUIDE_8.0.0.md) for detailed migration instructions.
