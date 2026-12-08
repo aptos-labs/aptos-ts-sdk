@@ -204,6 +204,18 @@ describe("Account", () => {
         }),
       ).toThrow(expectedError);
     });
+
+    it("throws on an unsupported signing scheme at runtime", () => {
+      const { mnemonic, path } = wallet;
+      const unsupportedScheme = 99 as SigningSchemeInput;
+      expect(() =>
+        SingleKeyAccount.fromDerivationPath({
+          path,
+          mnemonic,
+          scheme: unsupportedScheme,
+        }),
+      ).toThrow("Unsupported signature scheme 99");
+    });
   });
 
   describe("sign and verify", () => {

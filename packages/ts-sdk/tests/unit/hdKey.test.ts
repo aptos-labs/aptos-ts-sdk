@@ -213,6 +213,18 @@ describe("Hierarchical Deterministic Key (hdkey)", () => {
     it("fromDerivationPath accepts strictly hardened 5-segment Aptos paths", () => {
       const key = SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", wallet.mnemonic);
       expect(key.toUint8Array().length).toBe(SlhDsaSha2128sPrivateKey.LENGTH);
+
+      // Accepts the maximum valid hardened index (HARDENED_OFFSET - 1)
+      const maxIndexKey = SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/2147483647'/0'/0'", wallet.mnemonic);
+      expect(maxIndexKey.toUint8Array().length).toBe(SlhDsaSha2128sPrivateKey.LENGTH);
+      expect(maxIndexKey.toHexString()).not.toBe(key.toHexString());
+
+      // Normalizes mnemonic whitespace and casing consistently
+      const normalized = SlhDsaSha2128sPrivateKey.fromDerivationPath(
+        "m/44'/637'/0'/0'/0'",
+        `  ${wallet.mnemonic.toUpperCase().replace(/ /g, "   ")}  `,
+      );
+      expect(normalized.toHexString()).toBe(key.toHexString());
     });
 
     it("fromDerivationPath rejects unhardened, short, or malformed paths", () => {
@@ -228,6 +240,7 @@ describe("Hierarchical Deterministic Key (hdkey)", () => {
         "m/44'/637'/+1'/0'/0'",
         "m/44'/637'/0h/0'/0'",
         "m/44'/637'/2147483648'/0'/0'",
+        "m/44'/637'/9007199254740992'/0'/0'", // exceeds Number.MAX_SAFE_INTEGER
       ];
       for (const path of invalidPaths) {
         expect(() => SlhDsaSha2128sPrivateKey.fromDerivationPath(path, wallet.mnemonic)).toThrow(
