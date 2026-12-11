@@ -10,7 +10,8 @@
 import { describe, expect, it } from "vitest";
 import { Account } from "../../src/account/Account.js";
 import { MultiKeyAccount } from "../../src/account/MultiKeyAccount.js";
-import { MultiKey } from "../../src/core/crypto/multiKey.js";
+import { MultiKey, MultiKeySignature } from "../../src/core/crypto/multiKey.js";
+import { AnySignature } from "../../src/core/crypto/singleKey.js";
 import { Ed25519Signature } from "../../src/core/crypto/ed25519.js";
 import { AptosConfig } from "../../src/api/aptosConfig.js";
 import { Network } from "../../src/utils/apiEndpoints.js";
@@ -53,13 +54,47 @@ describe("MultiKey.verifySignature", () => {
     expect(multiKey.verifySignature({ message: MESSAGE, signature })).toBe(true);
   });
 
-  it("throws when the signature count does not match signaturesRequired", () => {
+  it("throws when there are fewer signatures than signaturesRequired", () => {
     const { account, multiKey } = build();
     const signature = account.sign(MESSAGE);
     const stricter = new MultiKey({ publicKeys: multiKey.publicKeys, signaturesRequired: 3 });
     expect(() => stricter.verifySignature({ message: MESSAGE, signature })).toThrow(
-      "The number of signatures does not match the number of required signatures",
+      "Expected at least 3 signatures, but got 2",
     );
+  });
+
+  // aptos-core (`MultiKeyAuthenticator::to_single_key_authenticators`) accepts
+  // `signatures.len() >= signatures_required`.
+  it("accepts more signatures than signaturesRequired", () => {
+    const { account, multiKey } = build();
+    const signature = account.sign(MESSAGE);
+    const looser = new MultiKey({ publicKeys: multiKey.publicKeys, signaturesRequired: 1 });
+    expect(looser.verifySignature({ message: MESSAGE, signature })).toBe(true);
+  });
+
+  it("returns false (does not throw) when a bitmap bit is past the public key list", () => {
+    const { signer1, signer2 } = build();
+    const multiKey = new MultiKey({ publicKeys: [signer1.publicKey, signer2.publicKey], signaturesRequired: 1 });
+    const inner = new AnySignature(signer1.sign(MESSAGE));
+    // Bit index 5 is set, but this MultiKey only has 2 public keys.
+    const signature = new MultiKeySignature({ signatures: [inner], bitmap: new Uint8Array([0b00000100]) });
+    expect(() => multiKey.verifySignature({ message: MESSAGE, signature })).not.toThrow();
+    expect(multiKey.verifySignature({ message: MESSAGE, signature })).toBe(false);
+  });
+
+  it("returns false when the bitmap popcount does not match the number of signatures", () => {
+    const { account, multiKey } = build();
+    const valid = account.sign(MESSAGE);
+    // Bypass the constructor check by mutating a valid signature's bitmap (3 bits set, 2 signatures).
+    const signature = new MultiKeySignature({ signatures: valid.signatures, bitmap: valid.bitmap.slice() });
+    signature.bitmap[0] = 0b11100000;
+    expect(multiKey.verifySignature({ message: MESSAGE, signature })).toBe(false);
+  });
+
+  it("returns false for a non-MultiKeySignature", () => {
+    const { multiKey } = build();
+    const wrongSignature = new Ed25519Signature(new Uint8Array(64)) as unknown as MultiKeySignature;
+    expect(multiKey.verifySignature({ message: MESSAGE, signature: wrongSignature })).toBe(false);
   });
 
   it("returns false when a sub-signature does not match the message", () => {
@@ -75,6 +110,42 @@ describe("MultiKey.verifySignatureAsync", () => {
     const signature = account.sign(MESSAGE);
     await expect(multiKey.verifySignatureAsync({ aptosConfig: config, message: MESSAGE, signature })).resolves.toBe(
       true,
+    );
+  });
+
+  it("accepts more signatures than signaturesRequired", async () => {
+    const { account, multiKey } = build();
+    const signature = account.sign(MESSAGE);
+    const looser = new MultiKey({ publicKeys: multiKey.publicKeys, signaturesRequired: 1 });
+    await expect(looser.verifySignatureAsync({ aptosConfig: config, message: MESSAGE, signature })).resolves.toBe(true);
+  });
+
+  it("returns false for too few signatures", async () => {
+    const { account, multiKey } = build();
+    const signature = account.sign(MESSAGE);
+    const stricter = new MultiKey({ publicKeys: multiKey.publicKeys, signaturesRequired: 3 });
+    await expect(stricter.verifySignatureAsync({ aptosConfig: config, message: MESSAGE, signature })).resolves.toBe(
+      false,
+    );
+  });
+
+  it("returns false when a bitmap bit is past the public key list", async () => {
+    const { signer1, signer2 } = build();
+    const multiKey = new MultiKey({ publicKeys: [signer1.publicKey, signer2.publicKey], signaturesRequired: 1 });
+    const inner = new AnySignature(signer1.sign(MESSAGE));
+    const signature = new MultiKeySignature({ signatures: [inner], bitmap: new Uint8Array([0b00000100]) });
+    await expect(multiKey.verifySignatureAsync({ aptosConfig: config, message: MESSAGE, signature })).resolves.toBe(
+      false,
+    );
+  });
+
+  it("returns false when the bitmap popcount does not match the number of signatures", async () => {
+    const { account, multiKey } = build();
+    const valid = account.sign(MESSAGE);
+    const signature = new MultiKeySignature({ signatures: valid.signatures, bitmap: valid.bitmap.slice() });
+    signature.bitmap[0] = 0b11100000;
+    await expect(multiKey.verifySignatureAsync({ aptosConfig: config, message: MESSAGE, signature })).resolves.toBe(
+      false,
     );
   });
 

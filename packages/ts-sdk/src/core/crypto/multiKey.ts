@@ -221,10 +221,18 @@ export class MultiKey extends AbstractMultiKey {
    */
   verifySignature(args: { message: HexInput; signature: MultiKeySignature }): boolean {
     const { message, signature } = args;
-    if (signature.signatures.length !== this.signaturesRequired) {
-      throw new Error("The number of signatures does not match the number of required signatures");
+    if (!(signature instanceof MultiKeySignature)) {
+      return false;
     }
-    const signerIndices = signature.bitMapToSignerIndices();
+    if (signature.signatures.length < this.signaturesRequired) {
+      throw new Error(
+        `Expected at least ${this.signaturesRequired} signatures, but got ${signature.signatures.length}`,
+      );
+    }
+    const signerIndices = this.validSignerIndices(signature);
+    if (signerIndices === undefined) {
+      return false;
+    }
     for (let i = 0; i < signature.signatures.length; i += 1) {
       const singleSignature = signature.signatures[i];
       const publicKey = this.publicKeys[signerIndices[i]];
@@ -257,10 +265,15 @@ export class MultiKey extends AbstractMultiKey {
       if (!(signature instanceof MultiKeySignature)) {
         throw new Error("Signature is not a MultiKeySignature");
       }
-      if (signature.signatures.length !== this.signaturesRequired) {
-        throw new Error("The number of signatures does not match the number of required signatures");
+      if (signature.signatures.length < this.signaturesRequired) {
+        throw new Error(
+          `Expected at least ${this.signaturesRequired} signatures, but got ${signature.signatures.length}`,
+        );
       }
-      const signerIndices = signature.bitMapToSignerIndices();
+      const signerIndices = this.validSignerIndices(signature);
+      if (signerIndices === undefined) {
+        throw new Error("The signature bitmap does not match the signatures or the public keys");
+      }
       for (let i = 0; i < signature.signatures.length; i += 1) {
         const singleSignature = signature.signatures[i];
         const publicKey = this.publicKeys[signerIndices[i]];
@@ -275,6 +288,23 @@ export class MultiKey extends AbstractMultiKey {
       }
       return false;
     }
+  }
+
+  /**
+   * Returns the signer indices encoded in the signature's bitmap, or `undefined` if the bitmap is structurally
+   * invalid for this MultiKey. Mirrors aptos-core's `MultiKeyAuthenticator::to_single_key_authenticators`: the bitmap
+   * must have at least one set bit, the number of set bits must equal the number of signatures, and every set bit
+   * must refer to an existing public key.
+   */
+  private validSignerIndices(signature: MultiKeySignature): number[] | undefined {
+    const signerIndices = signature.bitMapToSignerIndices();
+    if (signerIndices.length === 0 || signerIndices.length !== signature.signatures.length) {
+      return undefined;
+    }
+    if (signerIndices[signerIndices.length - 1] >= this.publicKeys.length) {
+      return undefined;
+    }
+    return signerIndices;
   }
 
   /**
