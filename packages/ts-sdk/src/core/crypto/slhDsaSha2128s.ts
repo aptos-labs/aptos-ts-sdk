@@ -222,13 +222,13 @@ const REDACTED_PRIVATE_KEY = "SlhDsaSha2128sPrivateKey([REDACTED])";
  * Represents a SLH-DSA-SHA2-128s private key, providing functionality to create, sign messages,
  * derive public keys, and serialize/deserialize the key.
  *
- * PERFORMANCE: SLH-DSA is slow in pure JavaScript and every operation below runs
+ * PERFORMANCE: SLH-DSA is CPU-intensive in pure JavaScript and every operation below runs
  * synchronously on the calling thread. Rough single-core timings with `@noble/post-quantum`:
  * - constructing, `generate()`, `fromDerivationPath()`, `deserialize()`: cheap; only the 48-byte seed is stored.
- * - first `publicKey()` or `sign()`: ~0.5 s to derive PK.root (a full top-layer XMSS tree). The
+ * - first `publicKey()` or `sign()`: ~100 ms to derive PK.root (a full top-layer XMSS tree). The
  *   result is cached, so later calls skip it. Creating a `SingleKeyAccount` calls `publicKey()`.
- * - each `sign()`: ~3 s.
- * - `SlhDsaSha2128sPublicKey.verifySignature()`: a few ms.
+ * - each `sign()`: ~0.8 s.
+ * - `SlhDsaSha2128sPublicKey.verifySignature()`: ~1 ms.
  *
  * In a browser or a latency-sensitive server, run signing in a Web Worker / `worker_threads`
  * worker (pass the AIP-80 string or the 48 bytes from `toUint8Array()`, and send back
@@ -465,7 +465,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context, using the
    * deterministic variant (`opt_rand = PK.seed`) like the Aptos node and the other Aptos SDKs.
    *
-   * PERFORMANCE: blocks the calling thread for ~3 s (plus ~0.5 s on the first call to derive
+   * PERFORMANCE: blocks the calling thread for ~0.8 s (plus ~100 ms on the first call to derive
    * PK.root). See the class documentation for running it in a worker.
    *
    * @param message - A message in HexInput format to be signed.
@@ -486,7 +486,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   /**
    * Derive the SlhDsaSha2128sPublicKey from this private key.
    *
-   * PERFORMANCE: the first call (or first `sign()`) derives PK.root, which takes ~0.5 s; the
+   * PERFORMANCE: the first call (or first `sign()`) derives PK.root, which takes ~100 ms; the
    * result is cached for later calls.
    *
    * @returns SlhDsaSha2128sPublicKey The derived public key.
