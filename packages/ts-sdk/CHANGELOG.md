@@ -8,6 +8,11 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 - Update `projects/gas-station` `@aptos-labs/ts-sdk` devDependency from `^7.5.0` to `^8.0.2`.
 
+## Fixed
+
+- `MultiKey.verifySignature` and `MultiKey.verifySignatureAsync` now match aptos-core's `MultiKeyAuthenticator` rules: a signature with more than `signaturesRequired` signatures is accepted (previously exactly `signaturesRequired` was required), and verification returns `false` instead of throwing when the bitmap has no set bits, its popcount differs from the number of signatures, a set bit points past the public key list (previously a `TypeError` in the sync path), or the argument is not a `MultiKeySignature`. Too few signatures still throws in the sync path (`"Expected at least N signatures, but got M"`) and returns `false` in the async path.
+- `SlhDsaSha2128sPrivateKey.toUint8Array()` now returns a copy of the 48-byte seed instead of the key's live internal buffer, so zeroing or transferring the returned bytes no longer corrupts the key (string/BCS exports turning to zeros or throwing "detached ArrayBuffer" while `sign()` kept using the cached secret). `clear()` still wipes the internal buffer directly. `Ed25519PrivateKey`, `Secp256k1PrivateKey`, and `Secp256r1PrivateKey` had the same aliasing and now also return copies.
+
 # 8.0.2 (2026-12-11)
 
 ## Changed

@@ -424,13 +424,12 @@ describe("SlhDsaSha2128sPrivateKey clear()", () => {
   it("zeros the seed and the expanded secret key and is idempotent", () => {
     const privateKey = SlhDsaSha2128sPrivateKey.generate();
     privateKey.publicKey(); // derive and cache the expanded secret key so clear() must wipe it
-    const seedBytes = privateKey.toUint8Array();
+    // toUint8Array() returns a copy, so inspect the key's own backing buffer directly.
+    const seedBytes = (privateKey as unknown as { threeSeeds: Hex }).threeSeeds.toUint8Array();
     expect(seedBytes.some((b) => b !== 0)).toBe(true);
     expect(privateKey.isCleared()).toBe(false);
     privateKey.clear();
     expect(privateKey.isCleared()).toBe(true);
-    // toUint8Array() now throws, but the captured reference points at the
-    // key's own backing buffer, which must now be zeroed.
     expect(seedBytes.every((b) => b === 0)).toBe(true);
     const secretKey = (privateKey as unknown as { secretKey?: Uint8Array }).secretKey;
     expect(secretKey).toHaveLength(64);
