@@ -45,7 +45,7 @@
     "publish-zeta": "pnpm build && npm publish --tag zeta"
   },
   "peerDependencies": {
-    "@aptos-labs/ts-sdk": "^8.0.0"
+    "@aptos-labs/ts-sdk": "^8.0.2"
   },
   "dependencies": {
     "@aptos-labs/confidential-asset-bindings": "^1.1.2",
