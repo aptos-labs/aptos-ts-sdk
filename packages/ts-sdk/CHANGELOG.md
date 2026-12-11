@@ -4,6 +4,8 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+# 8.0.2 (2026-12-11)
+
 ## Changed
 
 - Upgrade `@noble/post-quantum` from `0.5.4` to `0.8.0` and `@noble/curves` / `@noble/hashes` from `2.4.0` to `2.5.0`, delivering a ~4× speedup for pure-JS SLH-DSA-SHA2-128s keygen, signing, and verification while eliminating the duplicate `@noble/{curves,hashes}@2.0.1` copies previously pulled by `@noble/post-quantum@0.5.4`.
