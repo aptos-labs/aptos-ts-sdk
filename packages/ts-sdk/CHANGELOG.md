@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Changed
+
+- Update `projects/gas-station` `@aptos-labs/ts-sdk` devDependency from `^7.5.0` to `^8.0.2`.
+
 ## Fixed
 
 - `MultiKey.verifySignature` and `MultiKey.verifySignatureAsync` now match aptos-core's `MultiKeyAuthenticator` rules: a signature with more than `signaturesRequired` signatures is accepted (previously exactly `signaturesRequired` was required), and verification returns `false` instead of throwing when the bitmap has no set bits, its popcount differs from the number of signatures, a set bit points past the public key list (previously a `TypeError` in the sync path), or the argument is not a `MultiKeySignature`. Too few signatures still throws in the sync path (`"Expected at least N signatures, but got M"`) and returns `false` in the async path.
