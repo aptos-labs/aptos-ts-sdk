@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Changed
+
+- Update `projects/gas-station` `@aptos-labs/ts-sdk` devDependency from `^7.5.0` to `^8.0.0`.
+
 # 8.0.2 (2026-12-11)
 
 ## Changed

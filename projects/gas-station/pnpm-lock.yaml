@@ -27,8 +27,8 @@ importers:
         version: 5.3.0
     devDependencies:
       '@aptos-labs/ts-sdk':
-        specifier: ^7.5.0
-        version: 7.5.0
+        specifier: ^8.0.0
+        version: 8.0.1(@aptos-labs/aptos-cli@3.0.1)
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -55,9 +55,14 @@ packages:
     resolution: {integrity: sha512-QNr8OV3b6oZB+5LSh86wee9RbK+FAYCKh0wvu3epSf5JJnHezszpnAgtr3DJGBG6t00MJHaiu6VUbmujrl97iQ==}
     engines: {node: '>=22.0.0'}
 
-  '@aptos-labs/ts-sdk@7.5.0':
-    resolution: {integrity: sha512-Q0rwVFOrRMY1uSJQlCKqxAwr8HDkvvnXWtJJHEqntAgJNu6RwyyTRccgQ8nM4F8fN9dgixzUYPZhK/lOc8gXqQ==}
+  '@aptos-labs/ts-sdk@8.0.1':
+    resolution: {integrity: sha512-1rL8WPZMZlh/IAz1tPoHDvgVUOu14sp7tezzkIm7kmDV3nz9kEVwxRulmZcpv/XNBR004YsueqOcaSZsiPy2pw==}
     engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@aptos-labs/aptos-cli': ^3.0.0
+    peerDependenciesMeta:
+      '@aptos-labs/aptos-cli':
+        optional: true
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -222,12 +227,24 @@ packages:
     resolution: {integrity: sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw==}
     engines: {node: '>= 20.19.0'}
 
+  '@noble/curves@2.0.1':
+    resolution: {integrity: sha512-vs1Az2OOTBiP4q0pwjW5aF0xp9n4MxVrmkFBxc6EKZc6ddYx5gaZiAsZoq0uRRXWbi3AT/sBqn05eRPtn1JCPw==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/curves@2.4.0':
     resolution: {integrity: sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew==}
     engines: {node: '>= 20.19.0'}
 
+  '@noble/hashes@2.0.1':
+    resolution: {integrity: sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@2.4.0':
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/post-quantum@0.5.4':
+    resolution: {integrity: sha512-leww0zzIirrvwaYMPI9fj6aRIlA/c6Y0/lifQQ1YOOyHEr0MNH3yYpjXeiVG+tWdPps4XxGclFWX2INPO3Yo5w==}
     engines: {node: '>= 20.19.0'}
 
   '@scure/base@2.4.0':
@@ -790,6 +807,10 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
+  tree-kill@1.2.2:
+    resolution: {integrity: sha512-L0Orpi8qGpRG//Nd+H90vFB+3iHnue1zSSGmNOOCh1GLJ7rUKVwV2HvijphGQS2UmhUZewS9VgvxYIdgr+fG1A==}
+    hasBin: true
+
   tsx@4.23.15:
     resolution: {integrity: sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==}
     engines: {node: '>=18.0.0'}
@@ -831,23 +852,27 @@ snapshots:
   '@aptos-labs/aptos-cli@3.0.1':
     dependencies:
       commander: 15.1.0
+    optional: true
 
   '@aptos-labs/aptos-client@4.1.0':
     dependencies:
       got: 15.1.0
 
-  '@aptos-labs/ts-sdk@7.5.0':
+  '@aptos-labs/ts-sdk@8.0.1(@aptos-labs/aptos-cli@3.0.1)':
     dependencies:
-      '@aptos-labs/aptos-cli': 3.0.1
       '@aptos-labs/aptos-client': 4.1.0
       '@noble/ciphers': 2.4.0
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0
+      '@noble/post-quantum': 0.5.4
       '@scure/bip32': 2.4.0
       '@scure/bip39': 2.4.0
       eventemitter3: 5.0.4
       jwt-decode: 4.0.0
       poseidon-lite: 0.3.0
+      tree-kill: 1.2.2
+    optionalDependencies:
+      '@aptos-labs/aptos-cli': 3.0.1
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
@@ -931,11 +956,22 @@ snapshots:
 
   '@noble/ciphers@2.4.0': {}
 
+  '@noble/curves@2.0.1':
+    dependencies:
+      '@noble/hashes': 2.0.1
+
   '@noble/curves@2.4.0':
     dependencies:
       '@noble/hashes': 2.4.0
 
+  '@noble/hashes@2.0.1': {}
+
   '@noble/hashes@2.4.0': {}
+
+  '@noble/post-quantum@0.5.4':
+    dependencies:
+      '@noble/curves': 2.0.1
+      '@noble/hashes': 2.0.1
 
   '@scure/base@2.4.0': {}
 
@@ -1125,7 +1161,8 @@ snapshots:
     dependencies:
       delayed-stream: 1.0.0
 
-  commander@15.1.0: {}
+  commander@15.1.0:
+    optional: true
 
   content-disposition@2.0.1: {}
 
@@ -1511,6 +1548,8 @@ snapshots:
   tagged-tag@1.0.0: {}
 
   toidentifier@1.0.1: {}
+
+  tree-kill@1.2.2: {}
 
   tsx@4.23.15:
     dependencies:

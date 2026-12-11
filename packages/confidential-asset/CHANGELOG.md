@@ -6,6 +6,10 @@ For changes to the main Aptos TypeScript SDK (`@aptos-labs/ts-sdk`), see its [CH
 
 # Unreleased
 
+## Changed
+
+- Narrow `@aptos-labs/ts-sdk` peer dependency from `^7.3.0 || ^8.0.0` to `^8.0.0`.
+
 # 2.4.0 (2026-12-04)
 
 ## Changed
