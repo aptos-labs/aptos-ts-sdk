@@ -233,11 +233,10 @@ describe("Secp256r1PrivateKey", () => {
   describe("clear()", () => {
     it("zeros the underlying byte buffer", () => {
       const key = Secp256r1PrivateKey.generate();
-      const bytes = key.toUint8Array();
+      // toUint8Array() returns a copy, so inspect the key's own backing buffer directly.
+      const bytes = (key as unknown as { key: { toUint8Array(): Uint8Array } }).key.toUint8Array();
       expect(bytes.some((b) => b !== 0)).toBe(true);
       key.clear();
-      // toUint8Array() now throws, but the captured `bytes` reference points
-      // at the same backing buffer of the Hex wrapper, which is now zeroed.
       expect(bytes.every((b) => b === 0)).toBe(true);
     });
 

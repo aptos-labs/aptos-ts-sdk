@@ -504,14 +504,16 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * Get the private key in bytes (Uint8Array).
    * Returns the 48-byte three seeds (SK seed + PRF seed + PK seed) for serialization.
    *
-   * @returns The 48-byte three seeds
+   * @returns A fresh copy of the 48-byte three seeds; mutating or transferring it does not affect the key.
    * @throws Error if the private key has been cleared from memory.
    * @group Implementation
    * @category Serialization
    */
   toUint8Array(): Uint8Array {
     this.ensureNotCleared();
-    return this.threeSeeds.toUint8Array();
+    // Return a copy: handing out the internal buffer would let callers zero or transfer (detach) it, silently
+    // corrupting the key while `sign()` keeps using the cached expanded secret key.
+    return new Uint8Array(this.threeSeeds.toUint8Array());
   }
 
   /**

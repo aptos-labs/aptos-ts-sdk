@@ -502,7 +502,8 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    */
   toUint8Array(): Uint8Array {
     this.ensureNotCleared();
-    return this.key.toUint8Array();
+    // Return a copy so callers cannot zero or detach the key's internal buffer.
+    return new Uint8Array(this.key.toUint8Array());
   }
 
   /**
