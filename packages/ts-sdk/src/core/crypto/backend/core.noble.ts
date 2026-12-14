@@ -12,7 +12,6 @@ import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { sha3_256 } from "@noble/hashes/sha3.js";
 import { HDKey } from "@scure/bip32";
 import { TEXT_ENCODER } from "../../../utils/const.js";
-import { nativeBytesToHex, nativeHexToBytes } from "./hex.js";
 import type { CoreCryptoBackend } from "./types.js";
 import {
   aes128GcmEncryptWebCrypto,
@@ -76,8 +75,6 @@ export function createNobleCoreCrypto(): CoreCryptoBackend {
     },
 
     randomBytes: getRandomBytes,
-    bytesToHex: nativeBytesToHex,
-    hexToBytes: nativeHexToBytes,
 
     ed25519: {
       randomSecretKey(): Uint8Array {

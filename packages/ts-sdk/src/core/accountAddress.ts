@@ -1,7 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { getCoreCrypto } from "./crypto/backend/registry.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { Serializable, Serializer, serializeEntryFunctionBytesCompat } from "../bcs/serializer.js";
 import { Deserializer } from "../bcs/deserializer.js";
 import { ParsingError, ParsingResult } from "./common.js";
@@ -149,7 +149,7 @@ export class AccountAddress extends Serializable implements TransactionArgument 
    * @category Serialization
    */
   toStringWithoutPrefix(): string {
-    let hex = getCoreCrypto().bytesToHex(this.data);
+    let hex = bytesToHex(this.data);
     if (this.isSpecial()) {
       hex = hex[hex.length - 1];
     }
@@ -180,7 +180,7 @@ export class AccountAddress extends Serializable implements TransactionArgument 
    * @category Serialization
    */
   toStringLongWithoutPrefix(): string {
-    return getCoreCrypto().bytesToHex(this.data);
+    return bytesToHex(this.data);
   }
 
   /**
@@ -204,7 +204,7 @@ export class AccountAddress extends Serializable implements TransactionArgument 
    * @category Serialization
    */
   toStringShortWithoutPrefix(): string {
-    const hex = getCoreCrypto().bytesToHex(this.data).replace(/^0+/, "");
+    const hex = bytesToHex(this.data).replace(/^0+/, "");
     return hex === "" ? "0" : hex;
   }
 
@@ -414,7 +414,7 @@ export class AccountAddress extends Serializable implements TransactionArgument 
       // Pad the address with leading zeroes, so it is 64 chars long and then convert
       // the hex string to bytes. Every two characters in a hex string constitutes a
       // single byte. So a 64 length hex string becomes a 32 byte array.
-      addressBytes = getCoreCrypto().hexToBytes(parsedInput.padStart(64, "0"));
+      addressBytes = hexToBytes(parsedInput.padStart(64, "0"));
     } catch (error: any) {
       // At this point the only way this can fail is if the hex string contains
       // invalid characters.

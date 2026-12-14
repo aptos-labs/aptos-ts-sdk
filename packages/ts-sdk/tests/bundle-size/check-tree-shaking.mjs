@@ -279,7 +279,11 @@ for (const entry of browserCheckedEntries) {
 }
 
 const replacedNobleInNode = [
-  "@noble/hashes/",
+  "@noble/hashes/sha3",
+  "@noble/hashes/sha2",
+  "@noble/hashes/hmac",
+  "@noble/hashes/hkdf",
+  "@noble/hashes/pbkdf2",
   "@noble/ciphers/",
   "@noble/curves/ed25519",
   "@noble/curves/secp256k1",

@@ -12,7 +12,6 @@ import {
   SECP256R1_HALF_N,
   SECP256R1_N,
 } from "./ecHelpers.js";
-import { nativeBytesToHex, nativeHexToBytes, throwInvalidHexChar } from "./hex.js";
 import type { CoreCryptoBackend, EcdsaCurveBackend, Ed25519Backend, Secp256k1Backend } from "./types.js";
 
 export type NodeCryptoModule = typeof NodeCrypto;
@@ -42,8 +41,6 @@ const P256_SPKI_PREFIX = new Uint8Array([
   0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
   0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
 ]);
-
-const HEX_REGEX = /^[0-9a-fA-F]*$/;
 
 function concatBytes(a: Uint8Array, b: Uint8Array, c?: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.length + b.length + (c ? c.length : 0));
@@ -221,10 +218,6 @@ export function createNodeCoreCrypto(
 
   const hasHkdf = typeof nodeCrypto.hkdfSync === "function";
   const hasPbkdf2 = typeof nodeCrypto.pbkdf2Sync === "function";
-  const hasBuffer = typeof Buffer !== "undefined";
-  const hasNativeUint8Hex =
-    typeof (Uint8Array as unknown as { fromHex?: unknown }).fromHex === "function" &&
-    typeof (Uint8Array.prototype as unknown as { toHex?: unknown }).toHex === "function";
 
   // Lazy per-curve probes so startup only pays for curves that are actually used.
   let ed25519Probe: { supported: boolean; rawFormat: boolean } | undefined;
@@ -527,30 +520,6 @@ export function createNodeCoreCrypto(
     },
 
     randomBytes,
-
-    bytesToHex(bytes: Uint8Array): string {
-      if (hasNativeUint8Hex || !hasBuffer) {
-        return nativeBytesToHex(bytes);
-      }
-      return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("hex");
-    },
-
-    hexToBytes(hex: string): Uint8Array {
-      if (hasNativeUint8Hex || !hasBuffer) {
-        return nativeHexToBytes(hex);
-      }
-      if (typeof hex !== "string") {
-        throw new Error(`hex string expected, got ${typeof hex}`);
-      }
-      if (hex.length % 2 !== 0) {
-        throw new Error("hex string must have an even number of characters");
-      }
-      // Buffer.from(str, "hex") silently stops at invalid characters instead of throwing.
-      if (!HEX_REGEX.test(hex)) {
-        throwInvalidHexChar(hex);
-      }
-      return toPlainUint8Array(Buffer.from(hex, "hex"));
-    },
 
     ed25519: ed25519Backend,
     secp256k1: secp256k1Backend,

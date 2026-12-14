@@ -69,8 +69,6 @@ export interface CoreCryptoBackend {
   aes128GcmEncrypt(key: Uint8Array, nonce: Uint8Array, plaintext: Uint8Array): Uint8Array;
 
   randomBytes(length: number): Uint8Array;
-  bytesToHex(bytes: Uint8Array): string;
-  hexToBytes(hex: string): Uint8Array;
 
   ed25519: Ed25519Backend;
   secp256k1: Secp256k1Backend;

@@ -61,7 +61,7 @@ describe("Native vs Noble CoreCryptoBackend parity", () => {
     expect(nobleBackend.name).toBe("noble");
   });
 
-  it("matches hashing, HMAC, HKDF, PBKDF2, AES-128-GCM, and hex byte-for-byte with plain Uint8Array outputs", () => {
+  it("matches hashing, HMAC, HKDF, PBKDF2, and AES-128-GCM byte-for-byte with plain Uint8Array outputs", () => {
     const data = new TextEncoder().encode("aptos native platform crypto parity payload");
     const chunks = [data.subarray(0, 10), data.subarray(10, 25), data.subarray(25)];
     const key16 = new Uint8Array(16).map((_, i) => i + 1);
@@ -106,19 +106,6 @@ describe("Native vs Noble CoreCryptoBackend parity", () => {
     const nRand = nodeBackend.randomBytes(32);
     expectPlainUint8Array(nRand);
     expect(nRand).toHaveLength(32);
-
-    const hexStr = nodeBackend.bytesToHex(nSha3);
-    expect(hexStr).toBe(nobleBackend.bytesToHex(nSha3));
-    const decoded = nodeBackend.hexToBytes(hexStr);
-    expectPlainUint8Array(decoded);
-    expect(decoded).toEqual(nSha3);
-  });
-
-  it("rejects invalid hex strings on both node and noble backends (never silently truncating)", () => {
-    for (const backend of [nodeBackend, nobleBackend]) {
-      expect(() => backend.hexToBytes("00zz")).toThrow('non-hex character "zz" at index 2');
-      expect(() => backend.hexToBytes("abc")).toThrow("even number");
-    }
   });
 
   it("cross-verifies Ed25519 across node, noble, and WebCrypto async paths and rejects non-canonical S", async () => {
