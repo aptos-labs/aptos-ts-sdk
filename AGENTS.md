@@ -20,7 +20,9 @@ This SDK must work in **all** of the following runtimes:
 - No `Buffer` — use `Uint8Array`, `atob`/`btoa`, or `TextEncoder`/`TextDecoder`
 - No `node:` protocol imports (e.g., `node:events`, `node:crypto`, `node:fs`)
 - No `process.env` without guards
-- `packages/ts-sdk/src/cli/` is the only exception (Node-only by design)
+- Exceptions:
+  - `packages/ts-sdk/src/cli/` (Node-only by design)
+  - `packages/ts-sdk/src/core/crypto/backend/*.node.ts` and `node*Impl.ts` (selected only via `package.json#imports` `"node"` / runtime `process.getBuiltinModule("node:crypto")` guards; never reachable from the `"browser"` import graph, enforced by `tests/bundle-size/check-tree-shaking.mjs`)
 
 Runtime-specific tests exist in `examples/web-test/` (Playwright) and `examples/bun-test/`, with corresponding CI workflows in `.github/workflows/`. React Native is supported but not CI-tested — browser tests cover the same API surface (requires RN 0.74+ for Hermes `TextEncoder`/`crypto.getRandomValues` support).
 

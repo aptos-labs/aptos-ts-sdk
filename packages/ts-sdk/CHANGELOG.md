@@ -4,8 +4,15 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Added
+
+- Add pluggable native platform cryptography backend (`getCoreCrypto`, `setCryptoProvider`, `resetCryptoProvider` from `@aptos-labs/ts-sdk` / `@aptos-labs/ts-sdk/crypto`, and isolated `getSlhDsaBackend`, `setSlhDsaProvider`, `resetSlhDsaProvider` from `@aptos-labs/ts-sdk/slh-dsa-sha2-128s`) with conditional `package.json#imports` dispatch (`#crypto/core` and `#crypto/slh-dsa`).
+- Add optional `{ deterministic?: boolean }` signing option (`SlhDsaSignOptions`) to `SlhDsaSha2128sPrivateKey.sign()`.
+
 ## Changed
 
+- Use native `node:crypto` (OpenSSL / BoringSSL / Rust-backed) on Node.js, Bun, and Deno — with per-primitive capability probing and `@noble/*` fallback — for SHA3-256, SHA-256, SHA-512, HMAC-SHA512, HKDF-SHA256, PBKDF2-SHA512, AES-128-GCM, CSPRNG, hex encoding/decoding (including ES2025 `Uint8Array.fromHex`/`toHex`), Ed25519, Secp256k1 (canonical low-S ECDSA + native HMAC-based BIP-32 derivation), Secp256r1 (canonical low-S ECDSA), and SLH-DSA-SHA2-128s (native verify and hedged signing on Node 24.8+ / OpenSSL 3.5+ / Bun, with `@noble/post-quantum` fallback for 48-byte seed expansion, `{ deterministic: true }`, and older runtimes).
+- Use native `globalThis.crypto.subtle` on existing asynchronous paths (`Ed25519PublicKey.verifySignatureAsync`, `SlhDsaSha2128sPublicKey.verifySignatureAsync`, and `buildEncryptedPayload` / `EncryptionKey.encryptAsync`) in browser/edge environments where `node:crypto` is unavailable, falling back automatically to synchronous backends when unsupported.
 - Update `projects/gas-station` `@aptos-labs/ts-sdk` devDependency from `^7.5.0` to `^8.0.2`.
 
 ## Fixed

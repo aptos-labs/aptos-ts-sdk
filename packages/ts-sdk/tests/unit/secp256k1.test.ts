@@ -140,7 +140,22 @@ describe("Secp256k1PrivateKey", () => {
   it("should sign the message correctly", () => {
     const privateKey = new Secp256k1PrivateKey(secp256k1TestObject.privateKey);
     const signedMessage = privateKey.sign(secp256k1TestObject.messageEncoded);
-    expect(signedMessage.toString()).toEqual(secp256k1TestObject.signatureHex);
+    expect(signedMessage).toBeInstanceOf(Secp256k1Signature);
+    expect(signedMessage.toUint8Array()).toHaveLength(Secp256k1Signature.LENGTH);
+    // Native node:crypto uses randomized ECDSA normalized to canonical low-S rather than RFC 6979.
+    expect(
+      privateKey.publicKey().verifySignature({
+        message: secp256k1TestObject.messageEncoded,
+        signature: signedMessage,
+      }),
+    ).toBe(true);
+    // Existing RFC 6979 vector must still verify cleanly.
+    expect(
+      privateKey.publicKey().verifySignature({
+        message: secp256k1TestObject.messageEncoded,
+        signature: new Secp256k1Signature(secp256k1TestObject.signatureHex),
+      }),
+    ).toBe(true);
   });
 
   it("should serialize correctly", () => {
