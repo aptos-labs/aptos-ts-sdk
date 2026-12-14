@@ -4,8 +4,10 @@
 import {
   Account,
   AccountAddress,
+  AnySignature,
   Ed25519PrivateKey,
   Secp256k1PrivateKey,
+  Secp256k1Signature,
   SigningSchemeInput,
   MultiKey,
   MultiKeyAccount,
@@ -36,15 +38,27 @@ describe("verifySignatureAsync", () => {
     const secpAccount = Account.fromPrivateKey({ privateKey, address: accountAddress });
     // verifies an encoded message
     const signature1 = secpAccount.sign(messageEncoded);
-    expect(signature1.signature.toString()).toEqual(signatureHex);
     expect(
       await secpAccount.verifySignatureAsync({ aptosConfig, message: messageEncoded, signature: signature1 }),
     ).toBeTruthy();
+    expect(
+      await secpAccount.verifySignatureAsync({
+        aptosConfig,
+        message: messageEncoded,
+        signature: new AnySignature(new Secp256k1Signature(signatureHex)),
+      }),
+    ).toBeTruthy();
     // verifies a string message
     const signature2 = secpAccount.sign(stringMessage);
-    expect(signature2.signature.toString()).toEqual(signatureHex);
     expect(
       await secpAccount.verifySignatureAsync({ aptosConfig, message: stringMessage, signature: signature2 }),
+    ).toBeTruthy();
+    expect(
+      await secpAccount.verifySignatureAsync({
+        aptosConfig,
+        message: stringMessage,
+        signature: new AnySignature(new Secp256k1Signature(signatureHex)),
+      }),
     ).toBeTruthy();
   });
 

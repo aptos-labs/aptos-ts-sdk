@@ -18,12 +18,12 @@ import {
 import type { NodeCryptoModule } from "../../../../src/core/crypto/backend/nodeCoreImpl.js";
 import { createNodeSlhDsaBackend } from "../../../../src/core/crypto/backend/nodeSlhDsaImpl.js";
 import { getCoreCrypto, resetCryptoProvider, setCryptoProvider } from "../../../../src/core/crypto/backend/registry.js";
-import { createNobleSlhDsaBackend } from "../../../../src/core/crypto/backend/slhDsa.noble.js";
 import {
   getSlhDsaBackend,
   resetSlhDsaProvider,
   setSlhDsaProvider,
 } from "../../../../src/core/crypto/backend/slhDsaRegistry.js";
+import type { SlhDsaBackend } from "../../../../src/core/crypto/backend/types.js";
 import { Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature } from "../../../../src/core/crypto/ed25519.js";
 import { EncryptionKey } from "../../../../src/core/crypto/encryption/ciphertext.js";
 import { Secp256k1PrivateKey, Secp256k1Signature } from "../../../../src/core/crypto/secp256k1.js";
@@ -317,28 +317,67 @@ describe("Native vs Noble CoreCryptoBackend parity", () => {
 });
 
 describe("SLH-DSA native backend capability probing and dispatch", () => {
-  const nobleSlh = createNobleSlhDsaBackend();
-
   afterEach(() => {
     resetSlhDsaProvider();
   });
 
+  function makeFakeSecretKey(seed: Uint8Array): Uint8Array {
+    // FIPS 205 layout: SK = SK.seed(16) || SK.prf(16) || PK.seed(16) || PK.root(16)
+    const sk = new Uint8Array(64);
+    sk.set(seed.subarray(0, 48), 0);
+    for (let i = 0; i < 16; i += 1) {
+      sk[48 + i] = (seed[i] ^ seed[16 + i] ^ seed[32 + i] ^ 0xa5) & 0xff;
+    }
+    return sk;
+  }
+
+  function makeFakeSignature(tag: number, pk: Uint8Array, message: Uint8Array): Uint8Array {
+    const sig = new Uint8Array(7856);
+    sig[0] = tag;
+    sig.set(pk.subarray(0, 32), 1);
+    sig.set(message.subarray(0, Math.min(message.length, 64)), 33);
+    return sig;
+  }
+
+  function verifyFakeSignature(sig: Uint8Array, message: Uint8Array, pk: Uint8Array): boolean {
+    if (sig.length !== 7856 || pk.length !== 32) return false;
+    for (let i = 0; i < 32; i += 1) {
+      if (sig[1 + i] !== pk[i]) return false;
+    }
+    const len = Math.min(message.length, 64);
+    for (let i = 0; i < len; i += 1) {
+      if (sig[33 + i] !== message[i]) return false;
+    }
+    return true;
+  }
+
+  function createStubFallback(): SlhDsaBackend {
+    return {
+      name: "stub-noble",
+      expandSeedToSecretKey: vi.fn((threeSeeds: Uint8Array) => makeFakeSecretKey(threeSeeds)),
+      getPublicKey: vi.fn((secretKey: Uint8Array) => secretKey.slice(32, 64)),
+      sign: vi.fn((message: Uint8Array, secretKey: Uint8Array) =>
+        makeFakeSignature(0x22, secretKey.subarray(32, 64), message),
+      ),
+      verify: vi.fn((signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array) =>
+        verifyFakeSignature(signature, message, publicKey),
+      ),
+    };
+  }
+
   function createMockSlhNodeCrypto(mode: "raw" | "der") {
-    const signSpy = vi.fn((_alg: null, data: Uint8Array, key: { rawKey: Uint8Array }) => {
-      // Simulate native hedged signing by producing a valid FIPS 205 signature (hedged via extraEntropy: true).
-      const sig = nobleSlh.sign(data, key.rawKey, { deterministic: false });
-      return Buffer.from(sig);
-    });
+    const signSpy = vi.fn((_alg: null, data: Uint8Array, key: { rawKey: Uint8Array }) =>
+      Buffer.from(makeFakeSignature(0x11, key.rawKey.subarray(32, 64), data)),
+    );
     const verifySpy = vi.fn((_alg: null, data: Uint8Array, key: { rawKey: Uint8Array }, signature: Uint8Array) =>
-      nobleSlh.verify(signature, data, key.rawKey),
+      verifyFakeSignature(signature, data, key.rawKey),
     );
 
     const mockMod = {
       generateKeyPairSync: vi.fn((type: string) => {
         if (type !== "slh-dsa-sha2-128s") throw new Error(`Unsupported type ${type}`);
-        const seed = new Uint8Array(48).fill(0x42);
-        const sk = nobleSlh.expandSeedToSecretKey(seed);
-        const pk = nobleSlh.getPublicKey(sk);
+        const sk = makeFakeSecretKey(new Uint8Array(48).fill(0x42));
+        const pk = sk.slice(32, 64);
         return {
           publicKey: {
             rawKey: pk,
@@ -401,47 +440,48 @@ describe("SLH-DSA native backend capability probing and dispatch", () => {
     "uses native node:crypto verify and hedged sign in %s mode while routing deterministic sign and seed expansion to fallback",
     async (mode) => {
       const { mockMod, signSpy, verifySpy } = createMockSlhNodeCrypto(mode);
-      const fallbackExpandSpy = vi.spyOn(nobleSlh, "expandSeedToSecretKey");
-      const fallbackSignSpy = vi.spyOn(nobleSlh, "sign");
+      const fallback = createStubFallback();
 
-      const backend = createNodeSlhDsaBackend(mockMod, nobleSlh);
+      const backend = createNodeSlhDsaBackend(mockMod, fallback);
       setSlhDsaProvider(backend);
       expect(getSlhDsaBackend().name).toBe("node");
 
       const seed = new Uint8Array(48).map((_, i) => i + 1);
       const priv = new SlhDsaSha2128sPrivateKey(seed, false);
       const pub = priv.publicKey();
-      expect(fallbackExpandSpy).toHaveBeenCalledTimes(1);
+      expect(fallback.expandSeedToSecretKey).toHaveBeenCalledTimes(1);
 
       const message = new TextEncoder().encode("slh-dsa native dispatch test");
       signSpy.mockClear();
       verifySpy.mockClear();
-      fallbackSignSpy.mockClear();
+      vi.mocked(fallback.sign).mockClear();
 
-      // First sign() triggers the one-time lazy probe (1 probe sign + 1 actual sign),
-      // then subsequent sign()/verify() calls reuse the cached probe and key handle.
+      // First sign() triggers the one-time lazy probe, then subsequent sign()/verify() calls reuse the cached probe & handle.
       const firstSig = priv.sign(message);
       expectPlainUint8Array(firstSig.toUint8Array());
+      expect(firstSig.toUint8Array()[0]).toBe(0x11);
       expect(pub.verifySignature({ message, signature: firstSig })).toBe(true);
 
       signSpy.mockClear();
       verifySpy.mockClear();
-      fallbackSignSpy.mockClear();
+      vi.mocked(fallback.sign).mockClear();
 
       // Default sign() -> native node:crypto hedged sign (1 native call, cached probe & handle)
       const hedgedSig = priv.sign(message);
       expect(signSpy).toHaveBeenCalledTimes(1);
+      expect(hedgedSig.toUint8Array()[0]).toBe(0x11);
       expectPlainUint8Array(hedgedSig.toUint8Array());
       expect(pub.verifySignature({ message, signature: hedgedSig })).toBe(true);
       expect(verifySpy).toHaveBeenCalledTimes(1);
 
-      // Explicit { deterministic: true } -> noble fallback (does NOT call native hedged signSpy)
+      // Explicit { deterministic: true } -> fallback (does NOT call native hedged signSpy)
       signSpy.mockClear();
-      fallbackSignSpy.mockClear();
+      vi.mocked(fallback.sign).mockClear();
       const detSig1 = priv.sign(message, { deterministic: true });
       const detSig2 = priv.sign(message, { deterministic: true });
       expect(signSpy).toHaveBeenCalledTimes(0);
-      expect(fallbackSignSpy).toHaveBeenCalledTimes(2);
+      expect(fallback.sign).toHaveBeenCalledTimes(2);
+      expect(detSig1.toUint8Array()[0]).toBe(0x22);
       expect(Hex.fromHexInput(detSig1.toUint8Array()).toString()).toBe(
         Hex.fromHexInput(detSig2.toUint8Array()).toString(),
       );
@@ -456,6 +496,5 @@ describe("SLH-DSA native backend capability probing and dispatch", () => {
         }),
       ).toBe(true);
     },
-    30_000,
   );
 });
