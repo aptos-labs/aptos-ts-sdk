@@ -1,9 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { isValidEcdsaSignatureRange, SECP256R1_N } from "./backend/ecHelpers.js";
-import { getCoreCrypto } from "./backend/registry.js";
-import type { EcdsaCurveBackend } from "./backend/types.js";
+import { isValidEcdsaSignatureRange, nativeCrypto, SECP256R1_N } from "./nativeCrypto.js";
 import { Deserializer, Serializer } from "../../bcs/index.js";
 import { Hex } from "../hex.js";
 import {
@@ -37,21 +35,8 @@ export class Secp256r1PublicKey extends PublicKey {
   // Hex value of the public key
   private readonly key: Hex;
 
-  private cachedKeyHandle?: unknown;
-
-  private cachedKeyBackend?: EcdsaCurveBackend;
-
   // Identifier to distinguish from Secp256k1PublicKey
   public readonly keyType: string = "secp256r1";
-
-  private getKeyHandle(backend: EcdsaCurveBackend): unknown {
-    if (!backend.createPublicKeyHandle) return undefined;
-    if (this.cachedKeyBackend !== backend) {
-      this.cachedKeyHandle = backend.createPublicKeyHandle(this.key.toUint8Array());
-      this.cachedKeyBackend = backend;
-    }
-    return this.cachedKeyHandle;
-  }
 
   /**
    * Create a new PublicKey instance from a HexInput, which can be a string or Uint8Array.
@@ -74,7 +59,7 @@ export class Secp256r1PublicKey extends PublicKey {
     }
 
     if (keyLength === Secp256r1PublicKey.COMPRESSED_LENGTH) {
-      this.key = Hex.fromHexInput(getCoreCrypto().secp256r1.decompressPublicKey(hex.toUint8Array()));
+      this.key = Hex.fromHexInput(nativeCrypto.secp256r1.decompressPublicKey(hex.toUint8Array()));
     } else {
       this.key = hex;
     }
@@ -133,8 +118,7 @@ export class Secp256r1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Signature }): boolean {
     const { message, signature } = args;
-    const r1 = getCoreCrypto().secp256r1;
-    return r1.verifySha3(signature.toUint8Array(), message, this.toUint8Array(), this.getKeyHandle(r1));
+    return nativeCrypto.secp256r1.verifySha3(signature.toUint8Array(), message, this.toUint8Array());
   }
 
   /**
@@ -301,19 +285,6 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   private cleared: boolean = false;
 
-  private cachedKeyHandle?: unknown;
-
-  private cachedKeyBackend?: EcdsaCurveBackend;
-
-  private getKeyHandle(backend: EcdsaCurveBackend): unknown {
-    if (!backend.createPrivateKeyHandle) return undefined;
-    if (this.cachedKeyBackend !== backend) {
-      this.cachedKeyHandle = backend.createPrivateKeyHandle(this.key.toUint8Array());
-      this.cachedKeyBackend = backend;
-    }
-    return this.cachedKeyHandle;
-  }
-
   /**
    * Create a new PrivateKey instance from a Uint8Array or String.
    *
@@ -400,8 +371,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   signBytes(message: Uint8Array): Secp256r1Signature {
     this.ensureNotCleared();
-    const r1 = getCoreCrypto().secp256r1;
-    const signature = r1.signSha3(message, this.key.toUint8Array(), this.getKeyHandle(r1));
+    const signature = nativeCrypto.secp256r1.signSha3(message, this.key.toUint8Array());
     return new Secp256r1Signature(signature);
   }
 
@@ -476,7 +446,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    * @category Serialization
    */
   static generate(): Secp256r1PrivateKey {
-    const hexInput = getCoreCrypto().secp256r1.randomSecretKey();
+    const hexInput = nativeCrypto.secp256r1.randomSecretKey();
     return new Secp256r1PrivateKey(hexInput);
   }
 
@@ -490,8 +460,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   publicKey(): Secp256r1PublicKey {
     this.ensureNotCleared();
-    const r1 = getCoreCrypto().secp256r1;
-    const bytes = r1.getPublicKey(this.key.toUint8Array(), this.getKeyHandle(r1));
+    const bytes = nativeCrypto.secp256r1.getPublicKey(this.key.toUint8Array());
     return new Secp256r1PublicKey(bytes);
   }
 
@@ -530,8 +499,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
       keyBytes.fill(0xff);
       crypto.getRandomValues(keyBytes);
       keyBytes.fill(0);
-      this.cachedKeyHandle = undefined;
-      this.cachedKeyBackend = undefined;
+      nativeCrypto.clearKeyHandle?.(keyBytes);
       this.cleared = true;
     }
   }

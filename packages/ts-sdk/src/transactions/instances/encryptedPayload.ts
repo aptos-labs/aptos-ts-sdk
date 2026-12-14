@@ -1,7 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { getCoreCrypto } from "../../core/crypto/backend/registry.js";
+import { nativeCrypto } from "../../core/crypto/nativeCrypto.js";
 import { Deserializer } from "../../bcs/deserializer.js";
 import { Serializable, Serializer } from "../../bcs/serializer.js";
 import { AccountAddress } from "../../core/index.js";
@@ -13,7 +13,7 @@ import { EntryFunction, TransactionExecutable } from "./transactionPayload.js";
 /** 16-byte decryption nonce for encrypted payloads (aptos-core `DecryptionNonce`). */
 export const DECRYPTION_NONCE_LENGTH = 16;
 
-const DECRYPTED_PLAINTEXT_SALT = getCoreCrypto().sha3_256(new TextEncoder().encode("APTOS::DecryptedPlaintext"));
+const DECRYPTED_PLAINTEXT_SALT = nativeCrypto.sha3_256(new TextEncoder().encode("APTOS::DecryptedPlaintext"));
 
 /**
  * Optional claim about the entry function inside an encrypted payload (`claimed_entry_fun` in aptos-core).
@@ -87,7 +87,7 @@ export class DecryptedPlaintext extends Serializable {
    * SHA3-256( SHA3-256("APTOS::DecryptedPlaintext") || BCS(self) ).
    */
   hash(): Uint8Array {
-    return getCoreCrypto().sha3_256Chunks([DECRYPTED_PLAINTEXT_SALT, this.bcsToBytes()]);
+    return nativeCrypto.sha3_256Chunks([DECRYPTED_PLAINTEXT_SALT, this.bcsToBytes()]);
   }
 }
 

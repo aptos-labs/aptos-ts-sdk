@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { TEXT_ENCODER } from "../../utils/const.js";
-import { getCoreCrypto } from "./backend/registry.js";
+import { nativeCrypto } from "./nativeCrypto.js";
 
 /**
  * Contains the derived cryptographic key as a Uint8Array.
@@ -88,7 +88,7 @@ const toBytes = (input: Uint8Array | string): Uint8Array =>
   typeof input === "string" ? TEXT_ENCODER.encode(input) : input;
 
 export const deriveKey = (hashSeed: Uint8Array | string, data: Uint8Array | string): DerivedKeys => {
-  const digest = getCoreCrypto().hmacSha512(toBytes(hashSeed), toBytes(data));
+  const digest = nativeCrypto.hmacSha512(toBytes(hashSeed), toBytes(data));
   return {
     key: digest.slice(0, 32),
     chainCode: digest.slice(32),
@@ -135,5 +135,5 @@ export const mnemonicToSeed = (mnemonic: string): Uint8Array => {
     .map((part) => part.toLowerCase())
     .join(" ")
     .normalize("NFKD");
-  return getCoreCrypto().pbkdf2Sha512(normalizedMnemonic, "mnemonic", 2048, 64);
+  return nativeCrypto.pbkdf2Sha512(normalizedMnemonic, "mnemonic", 2048, 64);
 };

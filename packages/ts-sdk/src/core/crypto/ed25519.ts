@@ -1,8 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { getCoreCrypto } from "./backend/registry.js";
-import type { Ed25519Backend } from "./backend/types.js";
+import { nativeCrypto } from "./nativeCrypto.js";
 import { Deserializer } from "../../bcs/deserializer.js";
 import { Serializable, Serializer } from "../../bcs/serializer.js";
 import { AuthenticationKey } from "../authenticationKey.js";
@@ -78,19 +77,6 @@ export class Ed25519PublicKey extends AccountPublicKey {
    */
   private readonly key: Hex;
 
-  private cachedKeyHandle?: unknown;
-
-  private cachedKeyBackend?: Ed25519Backend;
-
-  private getKeyHandle(backend: Ed25519Backend): unknown {
-    if (!backend.createPublicKeyHandle) return undefined;
-    if (this.cachedKeyBackend !== backend) {
-      this.cachedKeyHandle = backend.createPublicKeyHandle(this.key.toUint8Array());
-      this.cachedKeyBackend = backend;
-    }
-    return this.cachedKeyHandle;
-  }
-
   /**
    * Creates an instance of the Ed25519Signature class from a hex input.
    * This constructor validates the length of the signature to ensure it meets the required specifications.
@@ -131,8 +117,7 @@ export class Ed25519PublicKey extends AccountPublicKey {
     if (!isCanonicalEd25519Signature(signature)) {
       return false;
     }
-    const ed = getCoreCrypto().ed25519;
-    return ed.verify(signature.toUint8Array(), message, this.key.toUint8Array(), this.getKeyHandle(ed));
+    return nativeCrypto.ed25519.verify(signature.toUint8Array(), message, this.key.toUint8Array());
   }
 
   /**
@@ -188,16 +173,6 @@ export class Ed25519PublicKey extends AccountPublicKey {
    * @category Serialization
    */
   async verifySignatureAsync(args: VerifySignatureAsyncArgs): Promise<boolean> {
-    const { message, signature } = args;
-    if (!isCanonicalEd25519Signature(signature)) {
-      return false;
-    }
-    const ed = getCoreCrypto().ed25519;
-    if (ed.verifyAsync) {
-      const messageToVerify = convertSigningMessage(message);
-      const messageBytes = Hex.fromHexInput(messageToVerify).toUint8Array();
-      return ed.verifyAsync(signature.toUint8Array(), messageBytes, this.key.toUint8Array());
-    }
     return this.verifySignature(args);
   }
 
@@ -331,19 +306,6 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    */
   private cleared: boolean = false;
 
-  private cachedKeyHandle?: unknown;
-
-  private cachedKeyBackend?: Ed25519Backend;
-
-  private getKeyHandle(backend: Ed25519Backend): unknown {
-    if (!backend.createPrivateKeyHandle) return undefined;
-    if (this.cachedKeyBackend !== backend) {
-      this.cachedKeyHandle = backend.createPrivateKeyHandle(this.signingKey.toUint8Array());
-      this.cachedKeyBackend = backend;
-    }
-    return this.cachedKeyHandle;
-  }
-
   // region Constructors
 
   /**
@@ -376,7 +338,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    * @category Serialization
    */
   static generate(): Ed25519PrivateKey {
-    const keyPair = getCoreCrypto().ed25519.randomSecretKey();
+    const keyPair = nativeCrypto.ed25519.randomSecretKey();
     return new Ed25519PrivateKey(keyPair, false);
   }
 
@@ -489,8 +451,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
       crypto.getRandomValues(keyBytes);
       // Pass 4: Zeros pattern (final state)
       keyBytes.fill(0);
-      this.cachedKeyHandle = undefined;
-      this.cachedKeyBackend = undefined;
+      nativeCrypto.clearKeyHandle?.(keyBytes);
       this.cleared = true;
     }
   }
@@ -516,8 +477,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    */
   publicKey(): Ed25519PublicKey {
     this.ensureNotCleared();
-    const ed = getCoreCrypto().ed25519;
-    const bytes = ed.getPublicKey(this.signingKey.toUint8Array(), this.getKeyHandle(ed));
+    const bytes = nativeCrypto.ed25519.getPublicKey(this.signingKey.toUint8Array());
     return new Ed25519PublicKey(bytes);
   }
 
@@ -534,8 +494,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    */
   signBytes(message: Uint8Array): Ed25519Signature {
     this.ensureNotCleared();
-    const ed = getCoreCrypto().ed25519;
-    const signatureBytes = ed.sign(message, this.signingKey.toUint8Array(), this.getKeyHandle(ed));
+    const signatureBytes = nativeCrypto.ed25519.sign(message, this.signingKey.toUint8Array());
     return new Ed25519Signature(signatureBytes);
   }
 

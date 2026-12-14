@@ -1,15 +1,16 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
+import { sha256 } from "@noble/hashes/sha2.js";
 import { type H2COpts, hash_to_field } from "@noble/curves/abstract/hash-to-curve.js";
-import type { Fp2 } from "@noble/curves/abstract/tower.js";
-import type { WeierstrassPoint } from "@noble/curves/abstract/weierstrass.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
-import { Deserializer } from "../../../bcs/deserializer.js";
+import type { WeierstrassPoint } from "@noble/curves/abstract/weierstrass.js";
+import type { Fp2 } from "@noble/curves/abstract/tower.js";
 import { Serializable, Serializer } from "../../../bcs/serializer.js";
-import { getCoreCrypto } from "../backend/registry.js";
-import { g2ToBytes } from "./curveSerialization.js";
+import { Deserializer } from "../../../bcs/deserializer.js";
+import { nativeCrypto } from "../nativeCrypto.js";
 import { leBytesToBigint } from "./fieldSerialization.js";
+import { g2ToBytes } from "./curveSerialization.js";
 
 const HASH_G2_ELEMENT_DST = "APTOS_BATCH_ENCRYPTION_HASH_G2_ELEMENT";
 const HKDF_SALT = new TextEncoder().encode("APTOS_BATCH_ENCRYPTION_OTP");
@@ -21,58 +22,6 @@ const GCM_NONCE_LENGTH = 12;
 
 /** Domain separation tag for Id::from_verifying_key_and_ad. Must match Rust ID_HASH_DST. */
 export const ID_HASH_DST = new TextEncoder().encode("APTOS_BATCH_ENCRYPTION_HASH_ID");
-
-/**
- * Adapts the active `CoreCryptoBackend.sha256` to the `CHash` shape expected by
- * `@noble/curves/abstract/hash-to-curve`'s `expand_message_xmd`.
- */
-function createCoreSha256CHash(): H2COpts["hash"] {
-  const fn = (msg: Uint8Array): Uint8Array => getCoreCrypto().sha256(msg);
-  const hashObj = Object.assign(fn, {
-    outputLen: 32,
-    blockLen: 64,
-    create() {
-      const chunks: Uint8Array[] = [];
-      let totalLen = 0;
-      const instance = {
-        blockLen: 64,
-        outputLen: 32,
-        update(buf: Uint8Array) {
-          chunks.push(buf);
-          totalLen += buf.length;
-          return instance;
-        },
-        digest(): Uint8Array {
-          const merged = new Uint8Array(totalLen);
-          let offset = 0;
-          for (const chunk of chunks) {
-            merged.set(chunk, offset);
-            offset += chunk.length;
-          }
-          return getCoreCrypto().sha256(merged);
-        },
-        digestInto(out: Uint8Array): void {
-          out.set(instance.digest());
-        },
-        destroy(): void {
-          chunks.length = 0;
-          totalLen = 0;
-        },
-        clone() {
-          const copy = hashObj.create();
-          for (const chunk of chunks) {
-            copy.update(chunk);
-          }
-          return copy;
-        },
-      };
-      return instance;
-    },
-  });
-  return hashObj as unknown as H2COpts["hash"];
-}
-
-const CORE_SHA256_CHASH = createCoreSha256CHash();
 
 export class OneTimePad extends Serializable {
   otp: Uint8Array;
@@ -87,11 +36,6 @@ export class OneTimePad extends Serializable {
 
   static fromSourceBytes(otpSource: Uint8Array): OneTimePad {
     const derived = hmacKdf(otpSource);
-    return new OneTimePad(derived.slice(0, SYMMETRIC_KEY_LENGTH));
-  }
-
-  static async fromSourceBytesAsync(otpSource: Uint8Array): Promise<OneTimePad> {
-    const derived = await hmacKdfAsync(otpSource);
     return new OneTimePad(derived.slice(0, SYMMETRIC_KEY_LENGTH));
   }
 
@@ -148,29 +92,16 @@ export class SymmetricKey extends Serializable {
       }
       this.key = key;
     } else {
-      this.key = getCoreCrypto().randomBytes(SYMMETRIC_KEY_LENGTH);
+      this.key = nativeCrypto.randomBytes(SYMMETRIC_KEY_LENGTH);
     }
   }
 
   encrypt(msg: Serializable): SymmetricCiphertext {
-    const crypto = getCoreCrypto();
-    const nonce = crypto.randomBytes(GCM_NONCE_LENGTH);
+    const nonce = nativeCrypto.randomBytes(GCM_NONCE_LENGTH);
     const serializer = new Serializer();
     msg.serialize(serializer);
     const bytes = serializer.toUint8Array();
-    const ctBody = crypto.aes128GcmEncrypt(this.key, nonce, bytes);
-    return new SymmetricCiphertext(nonce, ctBody);
-  }
-
-  async encryptAsync(msg: Serializable): Promise<SymmetricCiphertext> {
-    const crypto = getCoreCrypto();
-    const nonce = crypto.randomBytes(GCM_NONCE_LENGTH);
-    const serializer = new Serializer();
-    msg.serialize(serializer);
-    const bytes = serializer.toUint8Array();
-    const ctBody = crypto.aes128GcmEncryptAsync
-      ? await crypto.aes128GcmEncryptAsync(this.key, nonce, bytes)
-      : crypto.aes128GcmEncrypt(this.key, nonce, bytes);
+    const ctBody = nativeCrypto.aes128GcmEncrypt(this.key, nonce, bytes);
     return new SymmetricCiphertext(nonce, ctBody);
   }
 
@@ -184,19 +115,11 @@ export class SymmetricKey extends Serializable {
 }
 
 export function hmacKdf(otpSource: Uint8Array): Uint8Array {
-  return getCoreCrypto().hkdfSha256(otpSource, HKDF_SALT, new Uint8Array(), 32);
-}
-
-export async function hmacKdfAsync(otpSource: Uint8Array): Promise<Uint8Array> {
-  const crypto = getCoreCrypto();
-  if (crypto.hkdfSha256Async) {
-    return crypto.hkdfSha256Async(otpSource, HKDF_SALT, new Uint8Array(), 32);
-  }
-  return crypto.hkdfSha256(otpSource, HKDF_SALT, new Uint8Array(), 32);
+  return nativeCrypto.hkdfSha256(otpSource, HKDF_SALT, new Uint8Array(), 32);
 }
 
 export function getRandomFr(): bigint {
-  const randomBigint = leBytesToBigint(getCoreCrypto().randomBytes(128));
+  const randomBigint = leBytesToBigint(nativeCrypto.randomBytes(128));
   return bls12_381.fields.Fr.create(randomBigint);
 }
 
@@ -209,7 +132,7 @@ export function hashToFr(input: Uint8Array, dst: Uint8Array = new Uint8Array(0))
   const options: H2COpts = {
     DST: dst,
     expand: "xmd",
-    hash: CORE_SHA256_CHASH,
+    hash: sha256,
     p: bls12_381.fields.Fr.ORDER,
     m: 1,
     k: 128,

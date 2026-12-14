@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { JwtPayload, jwtDecode } from "jwt-decode";
-import { getCoreCrypto } from "./backend/registry.js";
+import { nativeCrypto } from "./nativeCrypto.js";
 import { AccountPublicKey, PublicKey } from "./publicKey.js";
 import { Signature } from "./signature.js";
 import { Deserializer, Serializable, Serializer } from "../../bcs/index.js";
@@ -1324,7 +1324,7 @@ export class Groth16VerificationKey {
   public hash(): Uint8Array {
     const serializer = new Serializer();
     this.serialize(serializer);
-    return getCoreCrypto().sha3_256(serializer.toUint8Array());
+    return nativeCrypto.sha3_256(serializer.toUint8Array());
   }
 
   serialize(serializer: Serializer): void {

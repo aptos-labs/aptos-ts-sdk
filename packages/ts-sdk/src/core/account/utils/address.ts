@@ -1,4 +1,4 @@
-import { getCoreCrypto } from "../../crypto/backend/registry.js";
+import { nativeCrypto } from "../../crypto/nativeCrypto.js";
 import { AccountAddress } from "../../accountAddress.js";
 import { DeriveScheme } from "../../../types/index.js";
 import { TEXT_ENCODER } from "../../../utils/const.js";
@@ -19,7 +19,7 @@ export const createObjectAddress = (creatorAddress: AccountAddress, seed: Uint8A
 
   const bytes = new Uint8Array([...creatorBytes, ...seedBytes, DeriveScheme.DeriveObjectAddressFromSeed]);
 
-  return new AccountAddress(getCoreCrypto().sha3_256(bytes));
+  return new AccountAddress(nativeCrypto.sha3_256(bytes));
 };
 
 /**
@@ -39,7 +39,7 @@ export const createResourceAddress = (creatorAddress: AccountAddress, seed: Uint
 
   const bytes = new Uint8Array([...creatorBytes, ...seedBytes, DeriveScheme.DeriveResourceAccountAddress]);
 
-  return new AccountAddress(getCoreCrypto().sha3_256(bytes));
+  return new AccountAddress(nativeCrypto.sha3_256(bytes));
 };
 
 /**
@@ -61,7 +61,7 @@ export const createUserDerivedObjectAddress = (
 
   const bytes = new Uint8Array([...sourceBytes, ...deriveFromBytes, DeriveScheme.DeriveObjectAddressFromObject]);
 
-  return new AccountAddress(getCoreCrypto().sha3_256(bytes));
+  return new AccountAddress(nativeCrypto.sha3_256(bytes));
 };
 
 /**

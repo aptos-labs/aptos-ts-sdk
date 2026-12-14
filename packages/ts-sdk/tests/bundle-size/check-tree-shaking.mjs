@@ -20,9 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build as viteBuild } from "vite";
 
-const pkgRootDir = resolve(import.meta.dirname, "../..");
-const distDir = join(pkgRootDir, "dist");
-const pkgJson = JSON.parse(readFileSync(join(pkgRootDir, "package.json"), "utf-8"));
+const distDir = join(import.meta.dirname, "../../dist");
 let allPassed = true;
 
 function check(name, condition, detail) {
@@ -60,25 +58,10 @@ function parseStaticSpecifiers(source) {
 }
 
 /**
- * Resolve a `#...` package.json#imports specifier for a given condition
- * ("browser", "node", "default", etc.) to an absolute path inside dist/.
- */
-function resolvePackageImport(specifier, condition = "browser") {
-  const entry = pkgJson.imports?.[specifier];
-  if (!entry) return null;
-  const target = typeof entry === "string" ? entry : (entry[condition] ?? entry.default);
-  if (typeof target !== "string") return null;
-  return resolve(pkgRootDir, target);
-}
-
-/**
  * Resolve a specifier from a source file to an absolute path inside dist/, or
  * return null if it's a bare specifier (external package).
  */
-function resolveSpecifier(fromFile, specifier, condition = "browser") {
-  if (specifier.startsWith("#")) {
-    return resolvePackageImport(specifier, condition);
-  }
+function resolveSpecifier(fromFile, specifier) {
   if (!specifier.startsWith(".") && !specifier.startsWith("/")) {
     // Bare module specifier (e.g. "poseidon-lite", "@noble/hashes/sha3.js").
     return null;
@@ -97,9 +80,9 @@ function resolveSpecifier(fromFile, specifier, condition = "browser") {
 /**
  * Walk the static transitive import graph starting from `entryRelPath`
  * (relative to dist/). Returns the set of bare specifiers (external packages)
- * reached statically under the given package.json#imports condition.
+ * reached statically.
  */
-function collectStaticExternals(entryRelPath, condition = "browser") {
+function collectStaticExternals(entryRelPath) {
   const entry = join(distDir, entryRelPath);
   const visited = new Set();
   const externals = new Set();
@@ -113,7 +96,7 @@ function collectStaticExternals(entryRelPath, condition = "browser") {
 
     const source = readFileSync(file, "utf-8");
     for (const spec of parseStaticSpecifiers(source)) {
-      const resolved = resolveSpecifier(file, spec, condition);
+      const resolved = resolveSpecifier(file, spec);
       if (resolved === null) {
         externals.add(spec);
       } else if (!visited.has(resolved)) {
@@ -131,7 +114,7 @@ function collectStaticExternals(entryRelPath, condition = "browser") {
  * required side-effect module (e.g. keyless variant registration) stays wired into
  * an entry point's static graph.
  */
-function staticGraphReaches(entryRelPath, targetRelPath, condition = "browser") {
+function staticGraphReaches(entryRelPath, targetRelPath) {
   const target = join(distDir, targetRelPath);
   const visited = new Set();
   const stack = [join(distDir, entryRelPath)];
@@ -145,7 +128,7 @@ function staticGraphReaches(entryRelPath, targetRelPath, condition = "browser") 
 
     const source = readFileSync(file, "utf-8");
     for (const spec of parseStaticSpecifiers(source)) {
-      const resolved = resolveSpecifier(file, spec, condition);
+      const resolved = resolveSpecifier(file, spec);
       if (resolved !== null && !visited.has(resolved)) {
         stack.push(resolved);
       }
@@ -250,54 +233,22 @@ for (const entry of ["index.js", "functions/account.js", "core/crypto/index.js"]
   );
 }
 
-const slhExternals = collectStaticExternals("slh-dsa-sha2-128s.js", "browser");
+const slhExternals = collectStaticExternals("slh-dsa-sha2-128s.js");
 check(
   "slh-dsa-sha2-128s.js DOES statically import @noble/post-quantum",
   [...slhExternals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
 );
 
-// 3b. Native crypto conditional imports (#crypto/core, #crypto/slh-dsa):
-//     - Under "browser" condition, NO non-cli entry point may statically reach any `node:*` module.
-//     - Under "node" condition, core entry points must reach `node:crypto` and must NOT statically
-//       import replaced `@noble/*` / `@scure/bip32` primitives (pairing curves bn254 / bls12-381 stay).
-console.log("\n--- Native platform crypto isolation ---");
-const browserCheckedEntries = [
-  "index.js",
-  "core/crypto/index.js",
-  "functions/account.js",
-  "functions/transaction.js",
-  "slh-dsa-sha2-128s.js",
-];
-for (const entry of browserCheckedEntries) {
-  const externals = collectStaticExternals(entry, "browser");
+// Non-cli entries must never statically import node:* built-ins (native crypto uses
+// runtime process.getBuiltinModule("node:crypto") so browser bundlers stay clean).
+console.log("\n--- Browser runtime safety (no static node:* imports) ---");
+for (const entry of ["index.js", "core/crypto/index.js", "functions/account.js", "slh-dsa-sha2-128s.js"]) {
+  const externals = collectStaticExternals(entry);
   const nodeBuiltins = [...externals].filter((s) => s.startsWith("node:"));
   check(
-    `${entry} [browser] does not statically import node:* built-ins`,
+    `${entry} does not statically import node:* built-ins`,
     nodeBuiltins.length === 0,
     nodeBuiltins.length > 0 ? `reached: ${nodeBuiltins.join(", ")}` : undefined,
-  );
-}
-
-const replacedNobleInNode = [
-  "@noble/hashes/sha3",
-  "@noble/hashes/sha2",
-  "@noble/hashes/hmac",
-  "@noble/hashes/hkdf",
-  "@noble/hashes/pbkdf2",
-  "@noble/ciphers/",
-  "@noble/curves/ed25519",
-  "@noble/curves/secp256k1",
-  "@noble/curves/nist",
-  "@scure/bip32",
-];
-for (const entry of ["index.js", "core/crypto/index.js", "functions/account.js"]) {
-  const externals = collectStaticExternals(entry, "node");
-  check(`${entry} [node] statically uses node:crypto`, externals.has("node:crypto"));
-  const leaked = [...externals].filter((s) => replacedNobleInNode.some((prefix) => s.startsWith(prefix)));
-  check(
-    `${entry} [node] does not statically import replaced @noble/* or @scure/bip32 primitives`,
-    leaked.length === 0,
-    leaked.length > 0 ? `leaked: ${leaked.join(", ")}` : undefined,
   );
 }
 
@@ -453,7 +404,6 @@ try {
           !id.startsWith("\0") &&
           !id.startsWith(".") &&
           !id.startsWith("/") &&
-          !id.startsWith("#") &&
           id !== "@aptos-labs/ts-sdk" &&
           !id.startsWith("@aptos-labs/ts-sdk/"),
       },

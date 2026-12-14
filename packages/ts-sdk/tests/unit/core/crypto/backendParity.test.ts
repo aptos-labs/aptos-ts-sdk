@@ -1,37 +1,24 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { bls12_381 } from "@noble/curves/bls12-381.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { AptosConfig } from "../../../../src/api/aptosConfig.js";
-import { Serializer } from "../../../../src/bcs/serializer.js";
-import { createNobleCoreCrypto } from "../../../../src/core/crypto/backend/core.noble.js";
+import { describe, expect, it, vi } from "vitest";
 import {
   bigIntToBytesBE32,
   bytesToBigIntBE,
+  createNobleCrypto,
   isCanonicalLowSSignature,
+  nativeCrypto,
   SECP256K1_HALF_N,
   SECP256K1_N,
   SECP256R1_HALF_N,
   SECP256R1_N,
-} from "../../../../src/core/crypto/backend/ecHelpers.js";
-import type { NodeCryptoModule } from "../../../../src/core/crypto/backend/nodeCoreImpl.js";
-import { createNodeSlhDsaBackend } from "../../../../src/core/crypto/backend/nodeSlhDsaImpl.js";
-import { getCoreCrypto, resetCryptoProvider, setCryptoProvider } from "../../../../src/core/crypto/backend/registry.js";
+} from "../../../../src/core/crypto/nativeCrypto.js";
+import { Secp256r1PublicKey, Secp256r1Signature } from "../../../../src/core/crypto/secp256r1.js";
 import {
-  getSlhDsaBackend,
-  resetSlhDsaProvider,
-  setSlhDsaProvider,
-} from "../../../../src/core/crypto/backend/slhDsaRegistry.js";
-import type { SlhDsaBackend } from "../../../../src/core/crypto/backend/types.js";
-import { Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature } from "../../../../src/core/crypto/ed25519.js";
-import { EncryptionKey } from "../../../../src/core/crypto/encryption/ciphertext.js";
-import { Secp256k1PrivateKey, Secp256k1Signature } from "../../../../src/core/crypto/secp256k1.js";
-import { Secp256r1PrivateKey, Secp256r1PublicKey, Secp256r1Signature } from "../../../../src/core/crypto/secp256r1.js";
-import { SlhDsaSha2128sPrivateKey, SlhDsaSha2128sSignature } from "../../../../src/core/crypto/slhDsaSha2128s.js";
-import { Hex } from "../../../../src/core/hex.js";
-import { MoveString } from "../../../../src/bcs/serializable/moveStructs.js";
-import { Network } from "../../../../src/utils/apiEndpoints.js";
+  createNodeSlhDsaBackend,
+  type NodeSlhCryptoLike,
+  type SlhDsaBackend,
+} from "../../../../src/core/crypto/slhDsaBackend.js";
 
 function expectPlainUint8Array(bytes: Uint8Array): void {
   expect(bytes).toBeInstanceOf(Uint8Array);
@@ -46,19 +33,13 @@ function makeHighSSignature(sig: Uint8Array, curveN: bigint): Uint8Array {
   return highS;
 }
 
-describe("Native vs Noble CoreCryptoBackend parity", () => {
-  const nodeBackend = getCoreCrypto();
-  const nobleBackend = createNobleCoreCrypto();
-  const testConfig = new AptosConfig({ network: Network.LOCAL });
+describe("Native node:crypto vs Noble CryptoProvider parity", () => {
+  const node = nativeCrypto;
+  const noble = createNobleCrypto();
 
-  afterEach(() => {
-    resetCryptoProvider();
-    resetSlhDsaProvider();
-  });
-
-  it("defaults to native node:crypto backend on Node.js", () => {
-    expect(nodeBackend.name).toBe("node");
-    expect(nobleBackend.name).toBe("noble");
+  it("uses native node:crypto on Node.js", () => {
+    expect(node.name).toBe("node");
+    expect(noble.name).toBe("noble");
   });
 
   it("matches hashing, HMAC, HKDF, PBKDF2, and AES-128-GCM byte-for-byte with plain Uint8Array outputs", () => {
@@ -70,246 +51,130 @@ describe("Native vs Noble CoreCryptoBackend parity", () => {
     const salt = new TextEncoder().encode("salt-value");
     const info = new TextEncoder().encode("info-value");
 
-    const nSha3 = nodeBackend.sha3_256(data);
+    const nSha3 = node.sha3_256(data);
     expectPlainUint8Array(nSha3);
-    expect(nSha3).toEqual(nobleBackend.sha3_256(data));
+    expect(nSha3).toEqual(noble.sha3_256(data));
 
-    const nSha3Chunks = nodeBackend.sha3_256Chunks(chunks);
+    const nSha3Chunks = node.sha3_256Chunks(chunks);
     expectPlainUint8Array(nSha3Chunks);
-    expect(nSha3Chunks).toEqual(nobleBackend.sha3_256Chunks(chunks));
+    expect(nSha3Chunks).toEqual(noble.sha3_256Chunks(chunks));
     expect(nSha3Chunks).toEqual(nSha3);
 
-    const nSha256 = nodeBackend.sha256(data);
+    const nSha256 = node.sha256(data);
     expectPlainUint8Array(nSha256);
-    expect(nSha256).toEqual(nobleBackend.sha256(data));
+    expect(nSha256).toEqual(noble.sha256(data));
 
-    const nSha512 = nodeBackend.sha512(data);
+    const nSha512 = node.sha512(data);
     expectPlainUint8Array(nSha512);
-    expect(nSha512).toEqual(nobleBackend.sha512(data));
+    expect(nSha512).toEqual(noble.sha512(data));
 
-    const nHmac = nodeBackend.hmacSha512(key32, data);
+    const nHmac = node.hmacSha512(key32, data);
     expectPlainUint8Array(nHmac);
-    expect(nHmac).toEqual(nobleBackend.hmacSha512(key32, data));
+    expect(nHmac).toEqual(noble.hmacSha512(key32, data));
 
-    const nHkdf = nodeBackend.hkdfSha256(key32, salt, info, 32);
+    const nHkdf = node.hkdfSha256(key32, salt, info, 32);
     expectPlainUint8Array(nHkdf);
-    expect(nHkdf).toEqual(nobleBackend.hkdfSha256(key32, salt, info, 32));
+    expect(nHkdf).toEqual(noble.hkdfSha256(key32, salt, info, 32));
 
-    const nPbkdf2 = nodeBackend.pbkdf2Sha512("mnemonic phrase", "mnemonic", 2048, 64);
+    const nPbkdf2 = node.pbkdf2Sha512("mnemonic phrase", "mnemonic", 2048, 64);
     expectPlainUint8Array(nPbkdf2);
-    expect(nPbkdf2).toEqual(nobleBackend.pbkdf2Sha512("mnemonic phrase", "mnemonic", 2048, 64));
+    expect(nPbkdf2).toEqual(noble.pbkdf2Sha512("mnemonic phrase", "mnemonic", 2048, 64));
 
-    const nAes = nodeBackend.aes128GcmEncrypt(key16, nonce12, data);
+    const nAes = node.aes128GcmEncrypt(key16, nonce12, data);
     expectPlainUint8Array(nAes);
-    expect(nAes).toEqual(nobleBackend.aes128GcmEncrypt(key16, nonce12, data));
+    expect(nAes).toEqual(noble.aes128GcmEncrypt(key16, nonce12, data));
 
-    const nRand = nodeBackend.randomBytes(32);
+    const nRand = node.randomBytes(32);
     expectPlainUint8Array(nRand);
     expect(nRand).toHaveLength(32);
   });
 
-  it("cross-verifies Ed25519 across node, noble, and WebCrypto async paths and rejects non-canonical S", async () => {
+  it("cross-verifies Ed25519 between node and noble", () => {
     const seed = new Uint8Array(32).map((_, i) => (i * 7 + 3) & 0xff);
     const message = new TextEncoder().encode("ed25519 cross-backend test");
 
-    setCryptoProvider(nodeBackend);
-    const nodePriv = new Ed25519PrivateKey(seed, false);
-    const nodePub = nodePriv.publicKey();
-    const nodeSig = nodePriv.signBytes(message);
-    expectPlainUint8Array(nodeSig.toUint8Array());
+    const nodePub = node.ed25519.getPublicKey(seed);
+    const noblePub = noble.ed25519.getPublicKey(seed);
+    expectPlainUint8Array(nodePub);
+    expect(nodePub).toEqual(noblePub);
 
-    setCryptoProvider(nobleBackend);
-    const noblePriv = new Ed25519PrivateKey(seed, false);
-    const noblePub = noblePriv.publicKey();
-    const nobleSig = noblePriv.signBytes(message);
+    const nodeSig = node.ed25519.sign(message, seed);
+    const nobleSig = noble.ed25519.sign(message, seed);
+    expectPlainUint8Array(nodeSig);
+    expect(nodeSig).toEqual(nobleSig);
 
-    // Ed25519 is deterministic: public keys and signatures must match byte-for-byte.
-    expect(nodePub.toUint8Array()).toEqual(noblePub.toUint8Array());
-    expect(nodeSig.toUint8Array()).toEqual(nobleSig.toUint8Array());
-
-    // Cross-verify sync and async (WebCrypto on noble)
-    expect(noblePub.verifyBytes({ message, signature: nodeSig })).toBe(true);
-    expect(await noblePub.verifySignatureAsync({ aptosConfig: testConfig, message, signature: nodeSig })).toBe(true);
-
-    setCryptoProvider(nodeBackend);
-    expect(nodePub.verifyBytes({ message, signature: nobleSig })).toBe(true);
-    expect(await nodePub.verifySignatureAsync({ aptosConfig: testConfig, message, signature: nobleSig })).toBe(true);
-
-    // Non-canonical signature (S >= L) must be rejected on both backends (sync and async).
-    const nonCanonicalBytes = new Uint8Array(nodeSig.toUint8Array());
-    nonCanonicalBytes.fill(0xff, 32, 64);
-    const nonCanonicalSig = new Ed25519Signature(nonCanonicalBytes);
-    expect(nodePub.verifyBytes({ message, signature: nonCanonicalSig })).toBe(false);
-    expect(await nodePub.verifySignatureAsync({ aptosConfig: testConfig, message, signature: nonCanonicalSig })).toBe(
-      false,
-    );
-
-    setCryptoProvider(nobleBackend);
-    expect(noblePub.verifyBytes({ message, signature: nonCanonicalSig })).toBe(false);
-    expect(await noblePub.verifySignatureAsync({ aptosConfig: testConfig, message, signature: nonCanonicalSig })).toBe(
-      false,
-    );
+    expect(noble.ed25519.verify(nodeSig, message, nodePub)).toBe(true);
+    expect(node.ed25519.verify(nobleSig, message, noblePub)).toBe(true);
   });
 
-  it("cross-verifies Secp256k1 with canonical low-S enforcement, high-S rejection, and BIP-32 derivation parity", () => {
-    const privBytes = new Uint8Array(32).map((_, i) => (i * 11 + 5) & 0xff);
+  it("cross-verifies Secp256k1 with canonical low-S enforcement and high-S rejection", () => {
+    const priv = new Uint8Array(32).map((_, i) => (i * 11 + 5) & 0xff);
     const message = new TextEncoder().encode("secp256k1 cross-backend test");
 
-    setCryptoProvider(nodeBackend);
-    const nodePriv = new Secp256k1PrivateKey(privBytes, false);
-    const nodePub = nodePriv.publicKey();
+    const nodePub = node.secp256k1.getPublicKey(priv);
+    const noblePub = noble.secp256k1.getPublicKey(priv);
+    expectPlainUint8Array(nodePub);
+    expect(nodePub).toEqual(noblePub);
 
-    setCryptoProvider(nobleBackend);
-    const noblePriv = new Secp256k1PrivateKey(privBytes, false);
-    const noblePub = noblePriv.publicKey();
-    const nobleSig = noblePriv.signBytes(message);
-
-    expect(nodePub.toUint8Array()).toEqual(noblePub.toUint8Array());
-
-    // Compressed public key decompression parity
     const compressed = new Uint8Array(33);
-    compressed[0] = (nodePub.toUint8Array()[64] & 1) === 0 ? 0x02 : 0x03;
-    compressed.set(nodePub.toUint8Array().subarray(1, 33), 1);
-    expect(nodeBackend.secp256k1.decompressPublicKey(compressed)).toEqual(nodePub.toUint8Array());
-    expect(nobleBackend.secp256k1.decompressPublicKey(compressed)).toEqual(nodePub.toUint8Array());
+    compressed[0] = (nodePub[64] & 1) === 0 ? 0x02 : 0x03;
+    compressed.set(nodePub.subarray(1, 33), 1);
+    expect(node.secp256k1.decompressPublicKey(compressed)).toEqual(nodePub);
+    expect(noble.secp256k1.decompressPublicKey(compressed)).toEqual(nodePub);
 
-    // 32 consecutive native signatures must all be low-S and verify on BOTH backends.
     for (let i = 0; i < 32; i += 1) {
-      setCryptoProvider(nodeBackend);
-      const sig = nodePriv.signBytes(message);
-      const sigBytes = sig.toUint8Array();
-      expectPlainUint8Array(sigBytes);
-      expect(isCanonicalLowSSignature(sigBytes, SECP256K1_N, SECP256K1_HALF_N)).toBe(true);
-      expect(nodePub.verifyBytes({ message, signature: sig })).toBe(true);
-
-      setCryptoProvider(nobleBackend);
-      expect(noblePub.verifyBytes({ message, signature: sig })).toBe(true);
+      const sig = node.secp256k1.signSha3(message, priv);
+      expectPlainUint8Array(sig);
+      expect(isCanonicalLowSSignature(sig, SECP256K1_N, SECP256K1_HALF_N)).toBe(true);
+      expect(node.secp256k1.verifySha3(sig, message, nodePub)).toBe(true);
+      expect(noble.secp256k1.verifySha3(sig, message, noblePub)).toBe(true);
     }
 
-    // Noble signature verifies on node; high-S malleable counterpart rejected on BOTH.
-    const highSSig = new Secp256k1Signature(makeHighSSignature(nobleSig.toUint8Array(), SECP256K1_N));
-    setCryptoProvider(nodeBackend);
-    expect(nodePub.verifyBytes({ message, signature: nobleSig })).toBe(true);
-    expect(nodePub.verifyBytes({ message, signature: highSSig })).toBe(false);
-
-    setCryptoProvider(nobleBackend);
-    expect(noblePub.verifyBytes({ message, signature: highSSig })).toBe(false);
-
-    // BIP-32/BIP-44 derivation parity across hardened and non-hardened paths.
-    const seed = nodeBackend.pbkdf2Sha512(
-      "shoot island position soft burden budget tooth cruel issue economy destroy above",
-      "mnemonic",
-      2048,
-      64,
-    );
-    for (const path of ["m/44'/637'/0'/0'/0'", "m/44'/637'/0'/0/0", "m/44'/60'/0'/0/5", "m/0/1'/2/3'"]) {
-      const nodeDerived = nodeBackend.secp256k1.deriveBip32PrivateKey(path, seed);
-      const nobleDerived = nobleBackend.secp256k1.deriveBip32PrivateKey(path, seed);
-      expectPlainUint8Array(nodeDerived);
-      expect(nodeDerived).toEqual(nobleDerived);
-    }
+    const nobleSig = noble.secp256k1.signSha3(message, priv);
+    const highSSig = makeHighSSignature(nobleSig, SECP256K1_N);
+    expect(node.secp256k1.verifySha3(nobleSig, message, nodePub)).toBe(true);
+    expect(node.secp256k1.verifySha3(highSSig, message, nodePub)).toBe(false);
+    expect(noble.secp256k1.verifySha3(highSSig, message, noblePub)).toBe(false);
   });
 
-  it("cross-verifies Secp256r1 with canonical low-S enforcement, high-S rejection, and signature range checks", () => {
-    const privBytes = new Uint8Array(32).map((_, i) => (i * 13 + 7) & 0xff);
+  it("cross-verifies Secp256r1 with canonical low-S enforcement, high-S rejection, and range checks", () => {
+    const priv = new Uint8Array(32).map((_, i) => (i * 13 + 7) & 0xff);
     const message = new TextEncoder().encode("secp256r1 cross-backend test");
 
-    setCryptoProvider(nodeBackend);
-    const nodePriv = new Secp256r1PrivateKey(privBytes, false);
-    const nodePub = nodePriv.publicKey();
+    const nodePub = node.secp256r1.getPublicKey(priv);
+    const noblePub = noble.secp256r1.getPublicKey(priv);
+    expectPlainUint8Array(nodePub);
+    expect(nodePub).toEqual(noblePub);
 
-    setCryptoProvider(nobleBackend);
-    const noblePriv = new Secp256r1PrivateKey(privBytes, false);
-    const noblePub = noblePriv.publicKey();
-    const nobleSig = noblePriv.signBytes(message);
-
-    expect(nodePub.toUint8Array()).toEqual(noblePub.toUint8Array());
-
-    // Compressed public key decompression parity
     const compressed = new Uint8Array(33);
-    compressed[0] = (nodePub.toUint8Array()[64] & 1) === 0 ? 0x02 : 0x03;
-    compressed.set(nodePub.toUint8Array().subarray(1, 33), 1);
-    expect(new Secp256r1PublicKey(compressed).toUint8Array()).toEqual(nodePub.toUint8Array());
+    compressed[0] = (nodePub[64] & 1) === 0 ? 0x02 : 0x03;
+    compressed.set(nodePub.subarray(1, 33), 1);
+    expect(new Secp256r1PublicKey(compressed).toUint8Array()).toEqual(nodePub);
 
     for (let i = 0; i < 32; i += 1) {
-      setCryptoProvider(nodeBackend);
-      const sig = nodePriv.signBytes(message);
-      const sigBytes = sig.toUint8Array();
-      expectPlainUint8Array(sigBytes);
-      expect(isCanonicalLowSSignature(sigBytes, SECP256R1_N, SECP256R1_HALF_N)).toBe(true);
-      expect(nodePub.verifyBytes({ message, signature: sig })).toBe(true);
-
-      setCryptoProvider(nobleBackend);
-      expect(noblePub.verifyBytes({ message, signature: sig })).toBe(true);
+      const sig = node.secp256r1.signSha3(message, priv);
+      expectPlainUint8Array(sig);
+      expect(isCanonicalLowSSignature(sig, SECP256R1_N, SECP256R1_HALF_N)).toBe(true);
+      expect(node.secp256r1.verifySha3(sig, message, nodePub)).toBe(true);
+      expect(noble.secp256r1.verifySha3(sig, message, noblePub)).toBe(true);
     }
 
-    // High-S malleable counterpart rejected on BOTH backends.
-    const highSSig = new Secp256r1Signature(makeHighSSignature(nobleSig.toUint8Array(), SECP256R1_N));
-    setCryptoProvider(nodeBackend);
-    expect(nodePub.verifyBytes({ message, signature: nobleSig })).toBe(true);
-    expect(nodePub.verifyBytes({ message, signature: highSSig })).toBe(false);
+    const nobleSig = noble.secp256r1.signSha3(message, priv);
+    const highSSig = makeHighSSignature(nobleSig, SECP256R1_N);
+    expect(node.secp256r1.verifySha3(nobleSig, message, nodePub)).toBe(true);
+    expect(node.secp256r1.verifySha3(highSSig, message, nodePub)).toBe(false);
+    expect(noble.secp256r1.verifySha3(highSSig, message, noblePub)).toBe(false);
 
-    setCryptoProvider(nobleBackend);
-    expect(noblePub.verifyBytes({ message, signature: highSSig })).toBe(false);
-
-    // Out-of-range Secp256r1Signature values rejected
     expect(() => new Secp256r1Signature(new Uint8Array(64))).toThrow("out of range");
     const rEqualsN = new Uint8Array(64);
     rEqualsN.set(bigIntToBytesBE32(SECP256R1_N), 0);
     rEqualsN[63] = 1;
     expect(() => new Secp256r1Signature(rEqualsN)).toThrow("out of range");
   });
-
-  it("supports partial setCryptoProvider overrides and invalidates cached key handles on provider change", () => {
-    const customSha3 = vi.fn((data: Uint8Array) => nodeBackend.sha3_256(data));
-    setCryptoProvider({ sha3_256: customSha3 });
-
-    const digest = getCoreCrypto().sha3_256(new Uint8Array([1, 2, 3]));
-    expect(customSha3).toHaveBeenCalledTimes(1);
-    expect(digest).toEqual(nobleBackend.sha3_256(new Uint8Array([1, 2, 3])));
-
-    // Reusing an existing key instance after swapping provider must not pass stale handles.
-    resetCryptoProvider();
-    const priv = Ed25519PrivateKey.generate();
-    const pub = priv.publicKey();
-    const msg = new Uint8Array([9, 8, 7]);
-    const sig1 = priv.signBytes(msg);
-    expect(pub.verifyBytes({ message: msg, signature: sig1 })).toBe(true);
-
-    setCryptoProvider(nobleBackend);
-    const sig2 = priv.signBytes(msg);
-    expect(sig2.toUint8Array()).toEqual(sig1.toUint8Array());
-    expect(pub.verifyBytes({ message: msg, signature: sig2 })).toBe(true);
-  });
-
-  it("encrypts batch-encrypted ciphertexts via encryptAsync with valid Ed25519 signatures on both node and noble/WebCrypto", async () => {
-    const G2 = bls12_381.G2.Point;
-    const encKey = new EncryptionKey(G2.BASE.multiply(3n), G2.BASE.multiply(5n));
-    const plaintext = new MoveString("hello encrypted aptos");
-    const associatedData = new MoveString("aad-context");
-
-    for (const backend of [nodeBackend, nobleBackend]) {
-      setCryptoProvider(backend);
-      const ct = await encKey.encryptAsync(plaintext, associatedData);
-      const toSignSerializer = new Serializer();
-      ct.bibeCt.serialize(toSignSerializer);
-      toSignSerializer.serializeBytes(ct.associatedDataBytes);
-      const toSign = toSignSerializer.toUint8Array();
-
-      const vk = new Ed25519PublicKey(ct.vk);
-      const sig = new Ed25519Signature(ct.signature);
-      expect(vk.verifyBytes({ message: toSign, signature: sig })).toBe(true);
-    }
-  });
 });
 
 describe("SLH-DSA native backend capability probing and dispatch", () => {
-  afterEach(() => {
-    resetSlhDsaProvider();
-  });
-
   function makeFakeSecretKey(seed: Uint8Array): Uint8Array {
-    // FIPS 205 layout: SK = SK.seed(16) || SK.prf(16) || PK.seed(16) || PK.root(16)
     const sk = new Uint8Array(64);
     sk.set(seed.subarray(0, 48), 0);
     for (let i = 0; i < 16; i += 1) {
@@ -400,88 +265,65 @@ describe("SLH-DSA native backend capability probing and dispatch", () => {
           },
         };
       }),
-      createPrivateKey: vi.fn((input: unknown) => {
-        const inp = input as { format: string; key: Uint8Array };
-        if (inp.format === "raw-private") {
+      createPrivateKey: vi.fn((input: { format: string; key: Uint8Array }) => {
+        if (input.format === "raw-private") {
           if (mode !== "raw") throw new Error("raw-private unsupported");
-          return { rawKey: new Uint8Array(inp.key) };
+          return { rawKey: new Uint8Array(input.key) };
         }
-        return { rawKey: new Uint8Array(inp.key.subarray(inp.key.length - 64)) };
+        return { rawKey: new Uint8Array(input.key.subarray(input.key.length - 64)) };
       }),
-      createPublicKey: vi.fn((input: unknown) => {
-        const inp = input as { format: string; key: Uint8Array };
-        if (inp.format === "raw-public") {
+      createPublicKey: vi.fn((input: { format: string; key: Uint8Array }) => {
+        if (input.format === "raw-public") {
           if (mode !== "raw") throw new Error("raw-public unsupported");
-          return { rawKey: new Uint8Array(inp.key) };
+          return { rawKey: new Uint8Array(input.key) };
         }
-        return { rawKey: new Uint8Array(inp.key.subarray(inp.key.length - 32)) };
+        return { rawKey: new Uint8Array(input.key.subarray(input.key.length - 32)) };
       }),
       sign: signSpy,
       verify: verifySpy,
-    } as unknown as NodeCryptoModule;
+    } as unknown as NodeSlhCryptoLike;
 
     return { mockMod, signSpy, verifySpy };
   }
 
   it.each(["raw", "der"] as const)(
     "uses native node:crypto verify and hedged sign in %s mode while routing deterministic sign and seed expansion to fallback",
-    async (mode) => {
+    (mode) => {
       const { mockMod, signSpy, verifySpy } = createMockSlhNodeCrypto(mode);
       const fallback = createStubFallback();
-
       const backend = createNodeSlhDsaBackend(mockMod, fallback);
-      setSlhDsaProvider(backend);
-      expect(getSlhDsaBackend().name).toBe("node");
 
       const seed = new Uint8Array(48).map((_, i) => i + 1);
-      const priv = new SlhDsaSha2128sPrivateKey(seed, false);
-      const pub = priv.publicKey();
+      const secretKey = backend.expandSeedToSecretKey(seed);
+      const publicKey = backend.getPublicKey(secretKey);
       expect(fallback.expandSeedToSecretKey).toHaveBeenCalledTimes(1);
 
       const message = new TextEncoder().encode("slh-dsa native dispatch test");
-      signSpy.mockClear();
-      verifySpy.mockClear();
-      vi.mocked(fallback.sign).mockClear();
-
-      // First sign() triggers the one-time lazy probe, then subsequent sign()/verify() calls reuse the cached probe & handle.
-      const firstSig = priv.sign(message);
-      expectPlainUint8Array(firstSig.toUint8Array());
-      expect(firstSig.toUint8Array()[0]).toBe(0x11);
-      expect(pub.verifySignature({ message, signature: firstSig })).toBe(true);
+      // First call triggers one-time lazy probe.
+      const warmupSig = backend.sign(message, secretKey);
+      expectPlainUint8Array(warmupSig);
+      expect(warmupSig[0]).toBe(0x11);
+      expect(backend.verify(warmupSig, message, publicKey)).toBe(true);
 
       signSpy.mockClear();
       verifySpy.mockClear();
       vi.mocked(fallback.sign).mockClear();
 
-      // Default sign() -> native node:crypto hedged sign (1 native call, cached probe & handle)
-      const hedgedSig = priv.sign(message);
+      // Default sign() -> native hedged sign (cached probe & private key handle)
+      const hedgedSig = backend.sign(message, secretKey);
       expect(signSpy).toHaveBeenCalledTimes(1);
-      expect(hedgedSig.toUint8Array()[0]).toBe(0x11);
-      expectPlainUint8Array(hedgedSig.toUint8Array());
-      expect(pub.verifySignature({ message, signature: hedgedSig })).toBe(true);
+      expect(hedgedSig[0]).toBe(0x11);
+      expectPlainUint8Array(hedgedSig);
+      expect(backend.verify(hedgedSig, message, publicKey)).toBe(true);
       expect(verifySpy).toHaveBeenCalledTimes(1);
 
-      // Explicit { deterministic: true } -> fallback (does NOT call native hedged signSpy)
+      // Explicit { deterministic: true } -> fallback
       signSpy.mockClear();
-      vi.mocked(fallback.sign).mockClear();
-      const detSig1 = priv.sign(message, { deterministic: true });
-      const detSig2 = priv.sign(message, { deterministic: true });
+      const detSig = backend.sign(message, secretKey, { deterministic: true });
       expect(signSpy).toHaveBeenCalledTimes(0);
-      expect(fallback.sign).toHaveBeenCalledTimes(2);
-      expect(detSig1.toUint8Array()[0]).toBe(0x22);
-      expect(Hex.fromHexInput(detSig1.toUint8Array()).toString()).toBe(
-        Hex.fromHexInput(detSig2.toUint8Array()).toString(),
-      );
-      expect(pub.verifySignature({ message, signature: detSig1 })).toBe(true);
-
-      // Async verify delegates cleanly
-      expect(
-        await pub.verifySignatureAsync({
-          aptosConfig: new AptosConfig({ network: Network.LOCAL }),
-          message,
-          signature: new SlhDsaSha2128sSignature(detSig1.toUint8Array()),
-        }),
-      ).toBe(true);
+      expect(fallback.sign).toHaveBeenCalledTimes(1);
+      expect(detSig[0]).toBe(0x22);
+      expect(backend.verify(detSig, message, publicKey)).toBe(true);
     },
   );
 });

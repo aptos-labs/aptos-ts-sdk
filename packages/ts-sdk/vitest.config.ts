@@ -54,10 +54,6 @@ export default defineConfig({
     hookTimeout: 120000,
   },
   resolve: {
-    alias: {
-      "#crypto/core": path.resolve(__dirname, "src/core/crypto/backend/core.node.ts"),
-      "#crypto/slh-dsa": path.resolve(__dirname, "src/core/crypto/backend/slhDsa.node.ts"),
-    },
     extensions: [".ts", ".tsx", ".js", ".jsx", ".json"],
   },
 });

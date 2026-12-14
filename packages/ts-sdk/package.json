@@ -20,24 +20,6 @@
     "**/slhDsaSha2128s.js",
     "**/slh-dsa-sha2-128s.js"
   ],
-  "imports": {
-    "#crypto/core": {
-      "types": "./dist/core/crypto/backend/core.node.d.ts",
-      "bun": "./dist/core/crypto/backend/core.universal.js",
-      "deno": "./dist/core/crypto/backend/core.universal.js",
-      "node": "./dist/core/crypto/backend/core.node.js",
-      "browser": "./dist/core/crypto/backend/core.browser.js",
-      "default": "./dist/core/crypto/backend/core.universal.js"
-    },
-    "#crypto/slh-dsa": {
-      "types": "./dist/core/crypto/backend/slhDsa.node.d.ts",
-      "bun": "./dist/core/crypto/backend/slhDsa.universal.js",
-      "deno": "./dist/core/crypto/backend/slhDsa.universal.js",
-      "node": "./dist/core/crypto/backend/slhDsa.node.js",
-      "browser": "./dist/core/crypto/backend/slhDsa.browser.js",
-      "default": "./dist/core/crypto/backend/slhDsa.universal.js"
-    }
-  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

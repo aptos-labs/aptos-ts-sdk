@@ -1,0 +1,481 @@
+// Copyright © Aptos Foundation
+// SPDX-License-Identifier: Apache-2.0
+
+import { gcm } from "@noble/ciphers/aes.js";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { p256 } from "@noble/curves/nist.js";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { hmac } from "@noble/hashes/hmac.js";
+import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
+import { sha3_256 } from "@noble/hashes/sha3.js";
+import { TEXT_ENCODER } from "../../utils/const.js";
+
+/** Order `n` of secp256k1. */
+export const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+/** `floor(n / 2)` of secp256k1 — upper bound for canonical low-S signatures. */
+export const SECP256K1_HALF_N = SECP256K1_N >> 1n;
+
+/** Order `n` of secp256r1 (NIST P-256 / prime256v1). */
+export const SECP256R1_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+/** `floor(n / 2)` of secp256r1 — upper bound for canonical low-S signatures. */
+export const SECP256R1_HALF_N = SECP256R1_N >> 1n;
+
+export function bytesToBigIntBE(bytes: Uint8Array): bigint {
+  let result = 0n;
+  for (let i = 0; i < bytes.length; i += 1) {
+    result = (result << 8n) | BigInt(bytes[i]);
+  }
+  return result;
+}
+
+export function bigIntToBytesBE32(value: bigint): Uint8Array {
+  const out = new Uint8Array(32);
+  let remaining = value;
+  for (let i = 31; i >= 0; i -= 1) {
+    out[i] = Number(remaining & 0xffn);
+    remaining >>= 8n;
+  }
+  return out;
+}
+
+export function isValidEcdsaSignatureRange(signature: Uint8Array, n: bigint): boolean {
+  if (signature.length !== 64) return false;
+  const r = bytesToBigIntBE(signature.subarray(0, 32));
+  const s = bytesToBigIntBE(signature.subarray(32, 64));
+  return r >= 1n && r < n && s >= 1n && s < n;
+}
+
+export function isCanonicalLowSSignature(signature: Uint8Array, n: bigint, halfN: bigint): boolean {
+  if (signature.length !== 64) return false;
+  const r = bytesToBigIntBE(signature.subarray(0, 32));
+  const s = bytesToBigIntBE(signature.subarray(32, 64));
+  return r >= 1n && r < n && s >= 1n && s <= halfN;
+}
+
+function normalizeLowS(signature: Uint8Array, n: bigint, halfN: bigint): Uint8Array {
+  if (signature.length !== 64) {
+    throw new Error(`Expected 64-byte ECDSA signature, got ${signature.length}`);
+  }
+  const out = new Uint8Array(64);
+  out.set(signature);
+  const s = bytesToBigIntBE(out.subarray(32, 64));
+  if (s > halfN) {
+    out.set(bigIntToBytesBE32(n - s), 32);
+  }
+  return out;
+}
+
+function randomScalarInRange(n: bigint, randomBytes: (length: number) => Uint8Array): Uint8Array {
+  for (;;) {
+    const candidate = randomBytes(32);
+    const scalar = bytesToBigIntBE(candidate);
+    if (scalar >= 1n && scalar < n) return candidate;
+  }
+}
+
+export interface Ed25519Provider {
+  randomSecretKey(): Uint8Array;
+  getPublicKey(privateKey: Uint8Array): Uint8Array;
+  sign(message: Uint8Array, privateKey: Uint8Array): Uint8Array;
+  verify(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
+}
+
+export interface EcdsaCurveProvider {
+  randomSecretKey(): Uint8Array;
+  getPublicKey(privateKey: Uint8Array): Uint8Array;
+  decompressPublicKey(compressed: Uint8Array): Uint8Array;
+  signSha3(message: Uint8Array, privateKey: Uint8Array): Uint8Array;
+  verifySha3(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
+}
+
+export interface CryptoProvider {
+  readonly name: string;
+  sha3_256(data: Uint8Array): Uint8Array;
+  sha3_256Chunks(chunks: readonly Uint8Array[]): Uint8Array;
+  sha256(data: Uint8Array): Uint8Array;
+  sha512(data: Uint8Array): Uint8Array;
+  hmacSha512(key: Uint8Array, data: Uint8Array): Uint8Array;
+  hkdfSha256(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, length: number): Uint8Array;
+  pbkdf2Sha512(password: string, salt: string, iterations: number, keyLength: number): Uint8Array;
+  aes128GcmEncrypt(key: Uint8Array, nonce: Uint8Array, plaintext: Uint8Array): Uint8Array;
+  randomBytes(length: number): Uint8Array;
+  clearKeyHandle?(keyBytes: Uint8Array): void;
+  ed25519: Ed25519Provider;
+  secp256k1: EcdsaCurveProvider;
+  secp256r1: EcdsaCurveProvider;
+}
+
+// Minimal structural typing for `node:crypto` so this module never references
+// `node:crypto` or global `Buffer` in imports or emitted `.d.ts` files.
+interface NodeKeyObject {
+  export(options: { format: string; type?: string }): Uint8Array;
+}
+
+interface NodeHashLike {
+  update(data: Uint8Array): NodeHashLike;
+  digest(): Uint8Array;
+}
+
+export interface NodeCryptoLike {
+  createHash(algorithm: string): NodeHashLike;
+  createHmac(algorithm: string, key: Uint8Array): NodeHashLike;
+  hkdfSync?(digest: string, ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, keylen: number): ArrayBuffer;
+  pbkdf2Sync?(password: string, salt: string, iterations: number, keylen: number, digest: string): Uint8Array;
+  createCipheriv(
+    algorithm: string,
+    key: Uint8Array,
+    iv: Uint8Array,
+  ): { update(data: Uint8Array): Uint8Array; final(): Uint8Array; getAuthTag(): Uint8Array };
+  randomBytes(size: number): Uint8Array;
+  createPrivateKey(input: { key: Uint8Array; format: string; type?: string }): NodeKeyObject;
+  createPublicKey(input: NodeKeyObject | { key: Uint8Array; format: string; type?: string }): NodeKeyObject;
+  createECDH(curveName: string): {
+    setPrivateKey(key: Uint8Array): void;
+    getPublicKey(encoding?: undefined, format?: "compressed" | "uncompressed"): Uint8Array;
+  };
+  ECDH: {
+    convertKey(
+      key: Uint8Array,
+      curve: string,
+      inputEncoding?: undefined,
+      outputEncoding?: undefined,
+      format?: "compressed" | "uncompressed",
+    ): Uint8Array;
+  };
+  sign(
+    algorithm: string | null,
+    data: Uint8Array,
+    key: NodeKeyObject | { key: NodeKeyObject; dsaEncoding: string },
+  ): Uint8Array;
+  verify(
+    algorithm: string | null,
+    data: Uint8Array,
+    key: NodeKeyObject | { key: NodeKeyObject; dsaEncoding: string },
+    signature: Uint8Array,
+  ): boolean;
+}
+
+// Static ASN.1 DER key prefixes (work across Node 22+, Bun, and Deno).
+const ED25519_PKCS8_PREFIX = new Uint8Array([
+  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+]);
+const ED25519_SPKI_PREFIX = new Uint8Array([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]);
+
+const SECP256K1_SEC1_PREFIX = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x01, 0x04, 0x20]);
+const SECP256K1_SEC1_SUFFIX = new Uint8Array([0xa0, 0x07, 0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a]);
+const SECP256K1_SPKI_PREFIX = new Uint8Array([
+  0x30, 0x56, 0x30, 0x10, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05, 0x2b, 0x81, 0x04, 0x00,
+  0x0a, 0x03, 0x42, 0x00,
+]);
+
+const P256_SEC1_PREFIX = new Uint8Array([0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20]);
+const P256_SEC1_SUFFIX = new Uint8Array([0xa0, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]);
+const P256_SPKI_PREFIX = new Uint8Array([
+  0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
+  0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+]);
+
+function concatBytes(a: Uint8Array, b: Uint8Array, c?: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length + (c ? c.length : 0));
+  out.set(a, 0);
+  out.set(b, a.length);
+  if (c) out.set(c, a.length + b.length);
+  return out;
+}
+
+function toPlainUint8Array(buf: Uint8Array | ArrayBuffer): Uint8Array {
+  const view = buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf;
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  return copy;
+}
+
+export function tryGetNodeCrypto(): NodeCryptoLike | undefined {
+  try {
+    const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+    if (typeof proc?.getBuiltinModule === "function") {
+      const mod = proc.getBuiltinModule("node:crypto");
+      if (mod && typeof mod === "object") {
+        return mod as NodeCryptoLike;
+      }
+    }
+  } catch {
+    // Non-Node runtime (browser, React Native, edge worker without node:crypto).
+  }
+  return undefined;
+}
+
+export function createNobleCrypto(): CryptoProvider {
+  return {
+    name: "noble",
+    sha3_256: (data) => sha3_256(data),
+    sha3_256Chunks(chunks) {
+      const h = sha3_256.create();
+      for (const chunk of chunks) h.update(chunk);
+      return h.digest();
+    },
+    sha256: (data) => sha256(data),
+    sha512: (data) => sha512(data),
+    hmacSha512: (key, data) => hmac.create(sha512, key).update(data).digest(),
+    hkdfSha256: (ikm, salt, info, length) => hkdf(sha256, ikm, salt, info, length),
+    pbkdf2Sha512: (password, salt, iterations, keyLength) =>
+      pbkdf2(sha512, TEXT_ENCODER.encode(password), TEXT_ENCODER.encode(salt), { c: iterations, dkLen: keyLength }),
+    aes128GcmEncrypt: (key, nonce, plaintext) => gcm(key, nonce).encrypt(plaintext),
+    randomBytes(length) {
+      const bytes = new Uint8Array(length);
+      globalThis.crypto.getRandomValues(bytes);
+      return bytes;
+    },
+    ed25519: {
+      randomSecretKey: () => ed25519.utils.randomSecretKey(),
+      getPublicKey: (privateKey) => ed25519.getPublicKey(privateKey),
+      sign: (message, privateKey) => ed25519.sign(message, privateKey),
+      verify: (signature, message, publicKey) => ed25519.verify(signature, message, publicKey),
+    },
+    secp256k1: {
+      randomSecretKey: () => secp256k1.utils.randomSecretKey(),
+      getPublicKey: (privateKey) => secp256k1.getPublicKey(privateKey, false),
+      decompressPublicKey: (compressed) => secp256k1.Point.fromBytes(compressed).toBytes(false),
+      signSha3: (message, privateKey) => secp256k1.sign(sha3_256(message), privateKey, { lowS: true, prehash: false }),
+      verifySha3: (signature, message, publicKey) =>
+        secp256k1.verify(signature, sha3_256(message), publicKey, { lowS: true, prehash: false }),
+    },
+    secp256r1: {
+      randomSecretKey: () => p256.utils.randomSecretKey(),
+      getPublicKey: (privateKey) => p256.getPublicKey(privateKey, false),
+      decompressPublicKey: (compressed) => p256.Point.fromBytes(compressed).toBytes(false),
+      signSha3: (message, privateKey) => p256.sign(sha3_256(message), privateKey, { prehash: false }),
+      verifySha3: (signature, message, publicKey) =>
+        p256.verify(signature, sha3_256(message), publicKey, { prehash: false, lowS: true }),
+    },
+  };
+}
+
+function probeSha3(nc: NodeCryptoLike): boolean {
+  try {
+    return nc.createHash("sha3-256").update(new Uint8Array(0)).digest().length === 32;
+  } catch {
+    return false;
+  }
+}
+
+function probeEd25519(nc: NodeCryptoLike): boolean {
+  try {
+    const seed = new Uint8Array(32).fill(1);
+    const priv = nc.createPrivateKey({ key: concatBytes(ED25519_PKCS8_PREFIX, seed), format: "der", type: "pkcs8" });
+    const pubSpki = nc.createPublicKey(priv).export({ format: "der", type: "spki" });
+    const pubRaw = pubSpki.subarray(ED25519_SPKI_PREFIX.length);
+    const pub = nc.createPublicKey({ key: concatBytes(ED25519_SPKI_PREFIX, pubRaw), format: "der", type: "spki" });
+    const sig = nc.sign(null, seed, priv);
+    return pubRaw.length === 32 && sig.length === 64 && nc.verify(null, seed, pub, sig);
+  } catch {
+    return false;
+  }
+}
+
+function probeEcdsaSha3(
+  nc: NodeCryptoLike,
+  curveName: "secp256k1" | "prime256v1",
+  sec1Prefix: Uint8Array,
+  sec1Suffix: Uint8Array,
+  spkiPrefix: Uint8Array,
+): boolean {
+  try {
+    const key = new Uint8Array(32);
+    key[31] = 1;
+    const ecdh = nc.createECDH(curveName);
+    ecdh.setPrivateKey(key);
+    const pubRaw = ecdh.getPublicKey();
+    const priv = nc.createPrivateKey({ key: concatBytes(sec1Prefix, key, sec1Suffix), format: "der", type: "sec1" });
+    const pub = nc.createPublicKey({ key: concatBytes(spkiPrefix, pubRaw), format: "der", type: "spki" });
+    const sig = nc.sign("sha3-256", key, { key: priv, dsaEncoding: "ieee-p1363" });
+    return (
+      pubRaw.length === 65 &&
+      sig.length === 64 &&
+      nc.verify("sha3-256", key, { key: pub, dsaEncoding: "ieee-p1363" }, sig)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): CryptoProvider {
+  const hasSha3 = probeSha3(nc);
+  const hasHkdf = typeof nc.hkdfSync === "function";
+  const hasPbkdf2 = typeof nc.pbkdf2Sync === "function";
+  const privHandleCache = new WeakMap<Uint8Array, NodeKeyObject>();
+
+  let ed25519Supported: boolean | undefined;
+  let secp256k1Supported: boolean | undefined;
+  let secp256r1Supported: boolean | undefined;
+
+  const getCachedPrivateKey = (bytes: Uint8Array, create: () => NodeKeyObject): NodeKeyObject => {
+    let handle = privHandleCache.get(bytes);
+    if (!handle) {
+      handle = create();
+      privHandleCache.set(bytes, handle);
+    }
+    return handle;
+  };
+
+  const randomBytes = (length: number): Uint8Array => toPlainUint8Array(nc.randomBytes(length));
+
+  function makeEcdsaCurve(
+    curveName: "secp256k1" | "prime256v1",
+    curveN: bigint,
+    curveHalfN: bigint,
+    sec1Prefix: Uint8Array,
+    sec1Suffix: Uint8Array,
+    spkiPrefix: Uint8Array,
+    fallbackCurve: EcdsaCurveProvider,
+    isSupported: () => boolean,
+  ): EcdsaCurveProvider {
+    return {
+      randomSecretKey: () => randomScalarInRange(curveN, randomBytes),
+      getPublicKey(privateKey) {
+        if (!isSupported()) return fallbackCurve.getPublicKey(privateKey);
+        const ecdh = nc.createECDH(curveName);
+        ecdh.setPrivateKey(privateKey);
+        return toPlainUint8Array(ecdh.getPublicKey());
+      },
+      decompressPublicKey(compressed) {
+        if (!isSupported()) return fallbackCurve.decompressPublicKey(compressed);
+        return toPlainUint8Array(nc.ECDH.convertKey(compressed, curveName, undefined, undefined, "uncompressed"));
+      },
+      signSha3(message, privateKey) {
+        if (!isSupported()) return fallbackCurve.signSha3(message, privateKey);
+        const priv = getCachedPrivateKey(privateKey, () =>
+          nc.createPrivateKey({ key: concatBytes(sec1Prefix, privateKey, sec1Suffix), format: "der", type: "sec1" }),
+        );
+        const rawSig = nc.sign("sha3-256", message, { key: priv, dsaEncoding: "ieee-p1363" });
+        return normalizeLowS(rawSig, curveN, curveHalfN);
+      },
+      verifySha3(signature, message, publicKey) {
+        if (!isSupported()) return fallbackCurve.verifySha3(signature, message, publicKey);
+        if (!isCanonicalLowSSignature(signature, curveN, curveHalfN)) return false;
+        try {
+          const pub = nc.createPublicKey({ key: concatBytes(spkiPrefix, publicKey), format: "der", type: "spki" });
+          return nc.verify("sha3-256", message, { key: pub, dsaEncoding: "ieee-p1363" }, signature);
+        } catch {
+          return false;
+        }
+      },
+    };
+  }
+
+  return {
+    name: "node",
+    sha3_256(data) {
+      if (!hasSha3) return fallback.sha3_256(data);
+      return toPlainUint8Array(nc.createHash("sha3-256").update(data).digest());
+    },
+    sha3_256Chunks(chunks) {
+      if (!hasSha3) return fallback.sha3_256Chunks(chunks);
+      const h = nc.createHash("sha3-256");
+      for (const chunk of chunks) h.update(chunk);
+      return toPlainUint8Array(h.digest());
+    },
+    sha256: (data) => toPlainUint8Array(nc.createHash("sha256").update(data).digest()),
+    sha512: (data) => toPlainUint8Array(nc.createHash("sha512").update(data).digest()),
+    hmacSha512: (key, data) => toPlainUint8Array(nc.createHmac("sha512", key).update(data).digest()),
+    hkdfSha256(ikm, salt, info, length) {
+      if (!hasHkdf || !nc.hkdfSync) return fallback.hkdfSha256(ikm, salt, info, length);
+      return toPlainUint8Array(nc.hkdfSync("sha256", ikm, salt, info, length));
+    },
+    pbkdf2Sha512(password, salt, iterations, keyLength) {
+      if (!hasPbkdf2 || !nc.pbkdf2Sync) return fallback.pbkdf2Sha512(password, salt, iterations, keyLength);
+      return toPlainUint8Array(nc.pbkdf2Sync(password, salt, iterations, keyLength, "sha512"));
+    },
+    aes128GcmEncrypt(key, nonce, plaintext) {
+      const cipher = nc.createCipheriv("aes-128-gcm", key, nonce);
+      const part1 = cipher.update(plaintext);
+      const part2 = cipher.final();
+      const tag = cipher.getAuthTag();
+      return concatBytes(part1, part2, tag);
+    },
+    randomBytes,
+    clearKeyHandle(keyBytes) {
+      privHandleCache.delete(keyBytes);
+    },
+    ed25519: {
+      randomSecretKey: () => randomBytes(32),
+      getPublicKey(privateKey) {
+        ed25519Supported ??= probeEd25519(nc);
+        if (!ed25519Supported) return fallback.ed25519.getPublicKey(privateKey);
+        const priv = getCachedPrivateKey(privateKey, () =>
+          nc.createPrivateKey({ key: concatBytes(ED25519_PKCS8_PREFIX, privateKey), format: "der", type: "pkcs8" }),
+        );
+        const spki = nc.createPublicKey(priv).export({ format: "der", type: "spki" });
+        return toPlainUint8Array(spki.subarray(ED25519_SPKI_PREFIX.length));
+      },
+      sign(message, privateKey) {
+        ed25519Supported ??= probeEd25519(nc);
+        if (!ed25519Supported) return fallback.ed25519.sign(message, privateKey);
+        const priv = getCachedPrivateKey(privateKey, () =>
+          nc.createPrivateKey({ key: concatBytes(ED25519_PKCS8_PREFIX, privateKey), format: "der", type: "pkcs8" }),
+        );
+        return toPlainUint8Array(nc.sign(null, message, priv));
+      },
+      verify(signature, message, publicKey) {
+        ed25519Supported ??= probeEd25519(nc);
+        if (!ed25519Supported) return fallback.ed25519.verify(signature, message, publicKey);
+        try {
+          const pub = nc.createPublicKey({
+            key: concatBytes(ED25519_SPKI_PREFIX, publicKey),
+            format: "der",
+            type: "spki",
+          });
+          return nc.verify(null, message, pub, signature);
+        } catch {
+          return false;
+        }
+      },
+    },
+    secp256k1: makeEcdsaCurve(
+      "secp256k1",
+      SECP256K1_N,
+      SECP256K1_HALF_N,
+      SECP256K1_SEC1_PREFIX,
+      SECP256K1_SEC1_SUFFIX,
+      SECP256K1_SPKI_PREFIX,
+      fallback.secp256k1,
+      () => {
+        secp256k1Supported ??= probeEcdsaSha3(
+          nc,
+          "secp256k1",
+          SECP256K1_SEC1_PREFIX,
+          SECP256K1_SEC1_SUFFIX,
+          SECP256K1_SPKI_PREFIX,
+        );
+        return secp256k1Supported;
+      },
+    ),
+    secp256r1: makeEcdsaCurve(
+      "prime256v1",
+      SECP256R1_N,
+      SECP256R1_HALF_N,
+      P256_SEC1_PREFIX,
+      P256_SEC1_SUFFIX,
+      P256_SPKI_PREFIX,
+      fallback.secp256r1,
+      () => {
+        secp256r1Supported ??= probeEcdsaSha3(nc, "prime256v1", P256_SEC1_PREFIX, P256_SEC1_SUFFIX, P256_SPKI_PREFIX);
+        return secp256r1Supported;
+      },
+    ),
+  };
+}
+
+const nobleCrypto = createNobleCrypto();
+const nodeCryptoModule = tryGetNodeCrypto();
+
+/**
+ * Active core cryptography provider: native `node:crypto` (with per-primitive
+ * fallback to `@noble/*`) on Node.js >= 22, Bun, and Deno, or `@noble/*` in
+ * browsers and React Native.
+ */
+export const nativeCrypto: CryptoProvider = nodeCryptoModule
+  ? createNodeCrypto(nodeCryptoModule, nobleCrypto)
+  : nobleCrypto;

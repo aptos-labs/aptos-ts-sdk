@@ -1,7 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { getCoreCrypto } from "./crypto/backend/registry.js";
+import { nativeCrypto } from "./crypto/nativeCrypto.js";
 import { AccountAddress } from "./accountAddress.js";
 import type { AccountPublicKey } from "./crypto/index.js";
 import { Hex } from "./hex.js";
@@ -120,7 +120,7 @@ export class AuthenticationKey extends Serializable {
   static fromSchemeAndBytes(args: { scheme: AuthenticationKeyScheme; input: HexInput }): AuthenticationKey {
     const { scheme, input } = args;
     const inputBytes = Hex.fromHexInput(input).toUint8Array();
-    const hashDigest = getCoreCrypto().sha3_256Chunks([inputBytes, new Uint8Array([scheme])]);
+    const hashDigest = nativeCrypto.sha3_256Chunks([inputBytes, new Uint8Array([scheme])]);
     return new AuthenticationKey({ data: hashDigest });
   }
 

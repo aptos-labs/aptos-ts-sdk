@@ -6,7 +6,7 @@
  * @group Implementation
  * @category Transactions
  */
-import { getCoreCrypto } from "../../core/crypto/backend/registry.js";
+import { nativeCrypto } from "../../core/crypto/nativeCrypto.js";
 import { RAW_TRANSACTION_SALT, RAW_TRANSACTION_WITH_DATA_SALT, TEXT_ENCODER } from "../../utils/const.js";
 import { FeePayerRawTransaction, MultiAgentRawTransaction } from "../instances/index.js";
 import { AnyRawTransaction, AnyRawTransactionInstance } from "../types.js";
@@ -57,7 +57,7 @@ export function generateSigningMessage(bytes: Uint8Array, domainSeparator: strin
     throw new Error(`Domain separator needs to start with 'APTOS::'.  Provided - ${domainSeparator}`);
   }
 
-  const prefix = getCoreCrypto().sha3_256(TEXT_ENCODER.encode(domainSeparator));
+  const prefix = nativeCrypto.sha3_256(TEXT_ENCODER.encode(domainSeparator));
 
   const body = bytes;
 

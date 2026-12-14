@@ -1,8 +1,8 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { getCoreCrypto } from "./backend/registry.js";
-import type { Secp256k1Backend } from "./backend/types.js";
+import { HDKey } from "@scure/bip32";
+import { nativeCrypto } from "./nativeCrypto.js";
 import { Serializable, Deserializer, Serializer } from "../../bcs/index.js";
 import { Hex } from "../hex.js";
 import { HexInput, PrivateKeyVariants } from "../../types/index.js";
@@ -32,21 +32,8 @@ export class Secp256k1PublicKey extends PublicKey {
   // Hex value of the public key
   private readonly key: Hex;
 
-  private cachedKeyHandle?: unknown;
-
-  private cachedKeyBackend?: Secp256k1Backend;
-
   // Identifier to distinguish from Secp256k1PublicKey
   public readonly keyType: string = "secp256k1";
-
-  private getKeyHandle(backend: Secp256k1Backend): unknown {
-    if (!backend.createPublicKeyHandle) return undefined;
-    if (this.cachedKeyBackend !== backend) {
-      this.cachedKeyHandle = backend.createPublicKeyHandle(this.key.toUint8Array());
-      this.cachedKeyBackend = backend;
-    }
-    return this.cachedKeyHandle;
-  }
 
   /**
    * Create a new PublicKey instance from a HexInput, which can be a string or Uint8Array.
@@ -65,7 +52,7 @@ export class Secp256k1PublicKey extends PublicKey {
     if (length === Secp256k1PublicKey.LENGTH) {
       this.key = hex;
     } else if (length === Secp256k1PublicKey.COMPRESSED_LENGTH) {
-      this.key = Hex.fromHexInput(getCoreCrypto().secp256k1.decompressPublicKey(hex.toUint8Array()));
+      this.key = Hex.fromHexInput(nativeCrypto.secp256k1.decompressPublicKey(hex.toUint8Array()));
     } else {
       throw new Error(
         `PublicKey length should be ${Secp256k1PublicKey.LENGTH} or ${Secp256k1PublicKey.COMPRESSED_LENGTH}, received ${length}`,
@@ -91,8 +78,7 @@ export class Secp256k1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Secp256k1Signature }): boolean {
     const { message, signature } = args;
-    const secp = getCoreCrypto().secp256k1;
-    return secp.verifySha3(signature.toUint8Array(), message, this.key.toUint8Array(), this.getKeyHandle(secp));
+    return nativeCrypto.secp256k1.verifySha3(signature.toUint8Array(), message, this.key.toUint8Array());
   }
 
   /**
@@ -269,19 +255,6 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    */
   private cleared: boolean = false;
 
-  private cachedKeyHandle?: unknown;
-
-  private cachedKeyBackend?: Secp256k1Backend;
-
-  private getKeyHandle(backend: Secp256k1Backend): unknown {
-    if (!backend.createPrivateKeyHandle) return undefined;
-    if (this.cachedKeyBackend !== backend) {
-      this.cachedKeyHandle = backend.createPrivateKeyHandle(this.key.toUint8Array());
-      this.cachedKeyBackend = backend;
-    }
-    return this.cachedKeyHandle;
-  }
-
   // region Constructors
 
   /**
@@ -313,7 +286,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    * @category Serialization
    */
   static generate(): Secp256k1PrivateKey {
-    const hexInput = getCoreCrypto().secp256k1.randomSecretKey();
+    const hexInput = nativeCrypto.secp256k1.randomSecretKey();
     return new Secp256k1PrivateKey(hexInput, false);
   }
 
@@ -348,7 +321,12 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    * @category Serialization
    */
   private static fromDerivationPathInner(path: string, seed: Uint8Array): Secp256k1PrivateKey {
-    const privateKey = getCoreCrypto().secp256k1.deriveBip32PrivateKey(path, seed);
+    const { privateKey } = HDKey.fromMasterSeed(seed).derive(path);
+    // library returns privateKey as Uint8Array | null
+    if (privateKey === null) {
+      throw new Error("Invalid key");
+    }
+
     return new Secp256k1PrivateKey(privateKey, false);
   }
 
@@ -419,8 +397,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
       crypto.getRandomValues(keyBytes);
       // Pass 4: Zeros pattern (final state)
       keyBytes.fill(0);
-      this.cachedKeyHandle = undefined;
-      this.cachedKeyBackend = undefined;
+      nativeCrypto.clearKeyHandle?.(keyBytes);
       this.cleared = true;
     }
   }
@@ -453,8 +430,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    */
   signBytes(message: Uint8Array): Secp256k1Signature {
     this.ensureNotCleared();
-    const secp = getCoreCrypto().secp256k1;
-    const signature = secp.signSha3(message, this.key.toUint8Array(), this.getKeyHandle(secp));
+    const signature = nativeCrypto.secp256k1.signSha3(message, this.key.toUint8Array());
     return new Secp256k1Signature(signature);
   }
 
@@ -506,8 +482,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    */
   publicKey(): Secp256k1PublicKey {
     this.ensureNotCleared();
-    const secp = getCoreCrypto().secp256k1;
-    const bytes = secp.getPublicKey(this.key.toUint8Array(), this.getKeyHandle(secp));
+    const bytes = nativeCrypto.secp256k1.getPublicKey(this.key.toUint8Array());
     return new Secp256k1PublicKey(bytes);
   }
 

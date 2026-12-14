@@ -15,20 +15,6 @@ export * from "./singleKey.js";
 export * from "./types.js";
 export * from "./encryption/index.js";
 export * from "./hdKey.js";
-export {
-  getCoreCrypto,
-  setCryptoProvider,
-  resetCryptoProvider,
-  type CoreCryptoProviderOverrides,
-} from "./backend/registry.js";
-export type {
-  CoreCryptoBackend,
-  Ed25519Backend,
-  EcdsaCurveBackend,
-  Secp256k1Backend,
-  SlhDsaBackend,
-  SlhDsaSignOptions,
-} from "./backend/types.js";
 // NOTE: deserializationUtils is NOT re-exported here because it imports keyless types.
 // Import it directly from "./deserializationUtils.js" when needed.
 

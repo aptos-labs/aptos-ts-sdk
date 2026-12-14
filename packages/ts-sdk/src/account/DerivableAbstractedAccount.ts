@@ -1,4 +1,4 @@
-import { getCoreCrypto } from "../core/crypto/backend/registry.js";
+import { nativeCrypto } from "../core/crypto/nativeCrypto.js";
 import { Serializer } from "../bcs/serializer.js";
 import { AccountAddress } from "../core/accountAddress.js";
 import { Hex } from "../core/hex.js";
@@ -82,7 +82,7 @@ export class DerivableAbstractedAccount extends AbstractedAccount {
     const s2 = new Serializer();
     s2.serializeBytes(accountIdentifier);
 
-    return getCoreCrypto().sha3_256Chunks([
+    return nativeCrypto.sha3_256Chunks([
       serializer.toUint8Array(),
       s2.toUint8Array(),
       new Uint8Array([DerivableAbstractedAccount.ADDRESS_DOMAIN_SEPERATOR]),
@@ -91,7 +91,7 @@ export class DerivableAbstractedAccount extends AbstractedAccount {
 
   signWithAuthenticator(message: HexInput): AccountAuthenticatorAbstraction {
     const messageBytes = Hex.fromHexInput(message).toUint8Array();
-    const digest = getCoreCrypto().sha3_256(messageBytes);
+    const digest = nativeCrypto.sha3_256(messageBytes);
     return new AccountAuthenticatorAbstraction(
       this.authenticationFunction,
       digest,
