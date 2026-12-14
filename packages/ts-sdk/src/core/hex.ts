@@ -1,7 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { getCoreCrypto } from "./crypto/backend/registry.js";
 import { ParsingError, ParsingResult } from "./common.js";
 import { HexInput } from "../types/index.js";
 
@@ -79,7 +79,7 @@ export class Hex {
    * @category Serialization
    */
   toStringWithoutPrefix(): string {
-    return bytesToHex(this.data);
+    return getCoreCrypto().bytesToHex(this.data);
   }
 
   /**
@@ -127,7 +127,7 @@ export class Hex {
     }
 
     try {
-      return new Hex(hexToBytes(input));
+      return new Hex(getCoreCrypto().hexToBytes(input));
     } catch (error: any) {
       throw new ParsingError(
         `Hex string contains invalid hex characters: ${error?.message}`,

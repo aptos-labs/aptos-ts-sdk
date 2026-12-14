@@ -1,10 +1,8 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { hmac } from "@noble/hashes/hmac.js";
-import { sha512 } from "@noble/hashes/sha2.js";
-import * as bip39 from "@scure/bip39";
 import { TEXT_ENCODER } from "../../utils/const.js";
+import { getCoreCrypto } from "./backend/registry.js";
 
 /**
  * Contains the derived cryptographic key as a Uint8Array.
@@ -90,7 +88,7 @@ const toBytes = (input: Uint8Array | string): Uint8Array =>
   typeof input === "string" ? TEXT_ENCODER.encode(input) : input;
 
 export const deriveKey = (hashSeed: Uint8Array | string, data: Uint8Array | string): DerivedKeys => {
-  const digest = hmac.create(sha512, toBytes(hashSeed)).update(toBytes(data)).digest();
+  const digest = getCoreCrypto().hmacSha512(toBytes(hashSeed), toBytes(data));
   return {
     key: digest.slice(0, 32),
     chainCode: digest.slice(32),
@@ -135,6 +133,7 @@ export const mnemonicToSeed = (mnemonic: string): Uint8Array => {
     .trim()
     .split(/\s+/)
     .map((part) => part.toLowerCase())
-    .join(" ");
-  return bip39.mnemonicToSeedSync(normalizedMnemonic);
+    .join(" ")
+    .normalize("NFKD");
+  return getCoreCrypto().pbkdf2Sha512(normalizedMnemonic, "mnemonic", 2048, 64);
 };

@@ -1,7 +1,6 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
 import * as bip39 from "@scure/bip39";
 import { wordlist as englishWordlist } from "@scure/bip39/wordlists/english.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
@@ -15,6 +14,9 @@ import {
 } from "../../types/index.js";
 import { Hex } from "../hex.js";
 import { registerPublicKeyVariant, registerSignatureVariant } from "./anyKeyRegistry.js";
+import { getCoreCrypto } from "./backend/registry.js";
+import { getSlhDsaBackend } from "./backend/slhDsaRegistry.js";
+import type { SlhDsaBackend, SlhDsaSignOptions } from "./backend/types.js";
 import { CKDPriv, deriveKey, HARDENED_OFFSET, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { PublicKey } from "./publicKey.js";
@@ -65,6 +67,19 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
    * @category Serialization
    */
   private readonly key: Hex;
+
+  private cachedKeyHandle?: unknown;
+
+  private cachedKeyBackend?: SlhDsaBackend;
+
+  private getKeyHandle(backend: SlhDsaBackend): unknown {
+    if (!backend.createPublicKeyHandle) return undefined;
+    if (this.cachedKeyBackend !== backend) {
+      this.cachedKeyHandle = backend.createPublicKeyHandle(this.key.toUint8Array());
+      this.cachedKeyBackend = backend;
+    }
+    return this.cachedKeyHandle;
+  }
 
   /**
    * Identifier to distinguish from other public key types
@@ -118,14 +133,14 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
     const messageToVerify = convertSigningMessage(message);
     const messageBytes = Hex.fromHexInput(messageToVerify).toUint8Array();
     const publicKeyBytes = this.key.toUint8Array();
-    return slh_dsa_sha2_128s.verify(signatureBytes, messageBytes, publicKeyBytes);
+    const backend = getSlhDsaBackend();
+    return backend.verify(signatureBytes, messageBytes, publicKeyBytes, this.getKeyHandle(backend));
   }
 
   /**
-   * Note: SLH-DSA-SHA2-128s signatures can be verified synchronously.
-   *
    * Verifies the provided signature against the given message.
-   * This function helps ensure the integrity and authenticity of the message by confirming that the signature is valid.
+   * Uses native asynchronous verification (`crypto.subtle`) when supported by the
+   * active backend and runtime, falling back to synchronous verification otherwise.
    *
    * @param args - The arguments for signature verification.
    * @param args.aptosConfig - The configuration object for connecting to the Aptos network
@@ -140,6 +155,20 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
     message: HexInput;
     signature: Signature;
   }): Promise<boolean> {
+    const { message, signature } = args;
+    if (!(signature instanceof SlhDsaSha2128sSignature)) {
+      return false;
+    }
+    const signatureBytes = signature.toUint8Array();
+    if (signatureBytes.length !== SlhDsaSha2128sSignature.LENGTH) {
+      return false;
+    }
+    const backend = getSlhDsaBackend();
+    if (backend.verifyAsync) {
+      const messageToVerify = convertSigningMessage(message);
+      const messageBytes = Hex.fromHexInput(messageToVerify).toUint8Array();
+      return backend.verifyAsync(signatureBytes, messageBytes, this.key.toUint8Array());
+    }
     return this.verifySignature(args);
   }
 
@@ -275,6 +304,19 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    */
   private secretKey?: Uint8Array;
 
+  private cachedKeyHandle?: unknown;
+
+  private cachedKeyBackend?: SlhDsaBackend;
+
+  private getKeyHandle(backend: SlhDsaBackend, secretKey: Uint8Array): unknown {
+    if (!backend.createPrivateKeyHandle) return undefined;
+    if (this.cachedKeyBackend !== backend) {
+      this.cachedKeyHandle = backend.createPrivateKeyHandle(secretKey);
+      this.cachedKeyBackend = backend;
+    }
+    return this.cachedKeyHandle;
+  }
+
   /**
    * Whether the key has been cleared from memory
    * @private
@@ -316,8 +358,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    */
   static generate(): SlhDsaSha2128sPrivateKey {
     // Generate a random 48-byte three seeds (3 * 16 bytes: SK seed + PRF seed + PK seed)
-    const threeSeeds = new Uint8Array(48);
-    crypto.getRandomValues(threeSeeds);
+    const threeSeeds = getCoreCrypto().randomBytes(SlhDsaSha2128sPrivateKey.LENGTH);
     const privateKey = new SlhDsaSha2128sPrivateKey(threeSeeds, false);
     return privateKey;
   }
@@ -409,7 +450,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   private getSecretKey(): Uint8Array {
     this.ensureNotCleared();
     if (this.secretKey === undefined) {
-      this.secretKey = slh_dsa_sha2_128s.keygen(this.threeSeeds.toUint8Array()).secretKey;
+      this.secretKey = getSlhDsaBackend().expandSeedToSecretKey(this.threeSeeds.toUint8Array());
     }
     return this.secretKey;
   }
@@ -443,6 +484,8 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
         // Pass 4: Zeros pattern (final state)
         keyBytes.fill(0);
       }
+      this.cachedKeyHandle = undefined;
+      this.cachedKeyBackend = undefined;
       this.cleared = true;
     }
   }
@@ -462,31 +505,33 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * Sign the given message with the private key.
    * This function generates a cryptographic signature for the provided message.
    *
-   * Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context, using the
-   * deterministic variant (`opt_rand = PK.seed`) like the Aptos node and the other Aptos SDKs.
-   *
-   * PERFORMANCE: blocks the calling thread for ~0.8 s (plus ~100 ms on the first call to derive
-   * PK.root). See the class documentation for running it in a worker.
+   * Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context.
+   * When native `node:crypto` SLH-DSA is available (Node.js 24.8+ / OpenSSL 3.5+
+   * or Bun), default signing uses native hedged FIPS 205 signing (~50x faster).
+   * Pass `{ deterministic: true }` to force deterministic FIPS 205 signing
+   * (`opt_rand = PK.seed`), matching the Aptos node and cross-SDK test vectors.
    *
    * @param message - A message in HexInput format to be signed.
+   * @param options - Optional signing options (e.g. `{ deterministic: true }`).
    * @returns Signature - The generated signature for the provided message.
    * @throws Error if the private key has been cleared from memory.
    * @group Implementation
    * @category Serialization
    */
-  sign(message: HexInput): SlhDsaSha2128sSignature {
+  sign(message: HexInput, options?: SlhDsaSignOptions): SlhDsaSha2128sSignature {
     const secretKey = this.getSecretKey();
     const messageToSign = convertSigningMessage(message);
     const messageBytes = Hex.fromHexInput(messageToSign).toUint8Array();
-    // extraEntropy: false selects deterministic signing (opt_rand = PK.seed, FIPS 205 Alg. 19).
-    const signatureBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
+    const backend = getSlhDsaBackend();
+    const keyHandle = options?.deterministic ? undefined : this.getKeyHandle(backend, secretKey);
+    const signatureBytes = backend.sign(messageBytes, secretKey, options, keyHandle);
     return new SlhDsaSha2128sSignature(signatureBytes);
   }
 
   /**
    * Derive the SlhDsaSha2128sPublicKey from this private key.
    *
-   * PERFORMANCE: the first call (or first `sign()`) derives PK.root, which takes ~100 ms; the
+   * PERFORMANCE: the first call (or first `sign()`) derives PK.root; the
    * result is cached for later calls.
    *
    * @returns SlhDsaSha2128sPublicKey The derived public key.
@@ -496,7 +541,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    */
   publicKey(): SlhDsaSha2128sPublicKey {
     // getPublicKey returns a copy of PK.seed || PK.root from the (lazily derived) secret key
-    const publicKeyBytes = slh_dsa_sha2_128s.getPublicKey(this.getSecretKey());
+    const publicKeyBytes = getSlhDsaBackend().getPublicKey(this.getSecretKey());
     return new SlhDsaSha2128sPublicKey(publicKeyBytes);
   }
 

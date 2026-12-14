@@ -230,7 +230,10 @@ export async function buildEncryptedPayload(args: {
   crypto.getRandomValues(decryptionNonce);
   const decryptedPayload = new DecryptedPlaintext(executable, decryptionNonce);
   const associatedData = new PayloadAssociatedData(senderAddr, [senderPair, ...(additional ?? [])]);
-  const ciphertext = encryptionKey.encrypt(decryptedPayload, associatedData);
+  const ciphertext =
+    typeof encryptionKey.encryptAsync === "function"
+      ? await encryptionKey.encryptAsync(decryptedPayload, associatedData)
+      : encryptionKey.encrypt(decryptedPayload, associatedData);
 
   return new TransactionPayloadEncryptedPayload(
     ciphertext,

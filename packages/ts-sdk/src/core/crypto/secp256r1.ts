@@ -1,8 +1,9 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { sha3_256 } from "@noble/hashes/sha3.js";
-import { p256 } from "@noble/curves/nist.js";
+import { isValidEcdsaSignatureRange, SECP256R1_N } from "./backend/ecHelpers.js";
+import { getCoreCrypto } from "./backend/registry.js";
+import type { EcdsaCurveBackend } from "./backend/types.js";
 import { Deserializer, Serializer } from "../../bcs/index.js";
 import { Hex } from "../hex.js";
 import {
@@ -36,8 +37,21 @@ export class Secp256r1PublicKey extends PublicKey {
   // Hex value of the public key
   private readonly key: Hex;
 
+  private cachedKeyHandle?: unknown;
+
+  private cachedKeyBackend?: EcdsaCurveBackend;
+
   // Identifier to distinguish from Secp256k1PublicKey
   public readonly keyType: string = "secp256r1";
+
+  private getKeyHandle(backend: EcdsaCurveBackend): unknown {
+    if (!backend.createPublicKeyHandle) return undefined;
+    if (this.cachedKeyBackend !== backend) {
+      this.cachedKeyHandle = backend.createPublicKeyHandle(this.key.toUint8Array());
+      this.cachedKeyBackend = backend;
+    }
+    return this.cachedKeyHandle;
+  }
 
   /**
    * Create a new PublicKey instance from a HexInput, which can be a string or Uint8Array.
@@ -60,8 +74,7 @@ export class Secp256r1PublicKey extends PublicKey {
     }
 
     if (keyLength === Secp256r1PublicKey.COMPRESSED_LENGTH) {
-      const point = p256.Point.fromBytes(hex.toUint8Array());
-      this.key = Hex.fromHexInput(point.toBytes(false));
+      this.key = Hex.fromHexInput(getCoreCrypto().secp256r1.decompressPublicKey(hex.toUint8Array()));
     } else {
       this.key = hex;
     }
@@ -120,8 +133,8 @@ export class Secp256r1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Signature }): boolean {
     const { message, signature } = args;
-    const sha3Message = sha3_256(message);
-    return p256.verify(signature.toUint8Array(), sha3Message, this.toUint8Array(), { prehash: false, lowS: true });
+    const r1 = getCoreCrypto().secp256r1;
+    return r1.verifySha3(signature.toUint8Array(), message, this.toUint8Array(), this.getKeyHandle(r1));
   }
 
   /**
@@ -288,6 +301,19 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   private cleared: boolean = false;
 
+  private cachedKeyHandle?: unknown;
+
+  private cachedKeyBackend?: EcdsaCurveBackend;
+
+  private getKeyHandle(backend: EcdsaCurveBackend): unknown {
+    if (!backend.createPrivateKeyHandle) return undefined;
+    if (this.cachedKeyBackend !== backend) {
+      this.cachedKeyHandle = backend.createPrivateKeyHandle(this.key.toUint8Array());
+      this.cachedKeyBackend = backend;
+    }
+    return this.cachedKeyHandle;
+  }
+
   /**
    * Create a new PrivateKey instance from a Uint8Array or String.
    *
@@ -374,8 +400,8 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   signBytes(message: Uint8Array): Secp256r1Signature {
     this.ensureNotCleared();
-    const sha3Message = sha3_256(message);
-    const signature = p256.sign(sha3Message, this.key.toUint8Array(), { prehash: false });
+    const r1 = getCoreCrypto().secp256r1;
+    const signature = r1.signSha3(message, this.key.toUint8Array(), this.getKeyHandle(r1));
     return new Secp256r1Signature(signature);
   }
 
@@ -450,7 +476,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    * @category Serialization
    */
   static generate(): Secp256r1PrivateKey {
-    const hexInput = p256.utils.randomSecretKey();
+    const hexInput = getCoreCrypto().secp256r1.randomSecretKey();
     return new Secp256r1PrivateKey(hexInput);
   }
 
@@ -464,7 +490,8 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   publicKey(): Secp256r1PublicKey {
     this.ensureNotCleared();
-    const bytes = p256.getPublicKey(this.key.toUint8Array(), false);
+    const r1 = getCoreCrypto().secp256r1;
+    const bytes = r1.getPublicKey(this.key.toUint8Array(), this.getKeyHandle(r1));
     return new Secp256r1PublicKey(bytes);
   }
 
@@ -503,6 +530,8 @@ export class Secp256r1PrivateKey extends PrivateKey {
       keyBytes.fill(0xff);
       crypto.getRandomValues(keyBytes);
       keyBytes.fill(0);
+      this.cachedKeyHandle = undefined;
+      this.cachedKeyBackend = undefined;
       this.cleared = true;
     }
   }
@@ -603,8 +632,11 @@ export class Secp256r1Signature extends Signature {
     if (signatureLength !== Secp256r1Signature.LENGTH) {
       throw new Error(`Signature length should be ${Secp256r1Signature.LENGTH}, received ${signatureLength}`);
     }
-    const signature = p256.Signature.fromBytes(hex.toUint8Array());
-    this.data = Hex.fromHexInput(signature.toBytes());
+    const sigBytes = hex.toUint8Array();
+    if (!isValidEcdsaSignatureRange(sigBytes, SECP256R1_N)) {
+      throw new Error("Invalid Secp256r1 signature: r or s out of range");
+    }
+    this.data = hex;
   }
 
   /**

@@ -6,12 +6,12 @@
  * BCS layout must match the Rust types in aptos_batch_encryption::shared::ciphertext.
  */
 
-import { ed25519 } from "@noble/curves/ed25519.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
 import type { Fp2 } from "@noble/curves/abstract/tower.js";
 import type { WeierstrassPoint } from "@noble/curves/abstract/weierstrass.js";
 import { Serializable, Serializer } from "../../../bcs/serializer.js";
 import { Deserializer } from "../../../bcs/deserializer.js";
+import { getCoreCrypto } from "../backend/registry.js";
 import { leBytesToBigint, bigintToLEBytesFr, fp12ToLEBytes } from "./fieldSerialization.js";
 import { bytesToG2, G2_SIZE, g2ToBytes } from "./curveSerialization.js";
 import {
@@ -175,14 +175,42 @@ export class EncryptionKey extends Serializable {
     return new BIBECiphertext(id, ctG2, paddedKey, symmetricCiphertext);
   }
 
+  private async bibeEncryptAsync(plaintext: Serializable, id: bigint): Promise<BIBECiphertext> {
+    const G2 = bls12_381.G2.Point;
+    const Gt = bls12_381.fields.Fp12;
+
+    const r = [getRandomFr(), getRandomFr()];
+    const hashedEncryptionKey = hashG2Element(this.sigMpkG2);
+
+    const ctG2 = [
+      G2.BASE.multiply(r[0]).add(this.sigMpkG2.multiply(r[1])),
+      G2.BASE.multiply(id).subtract(this.tauG2).multiply(r[0]),
+      G2.BASE.negate().multiply(r[1]),
+    ];
+
+    const g1Point = hashedEncryptionKey.multiply(r[1]) as unknown as WeierstrassPoint<bigint>;
+    const otpSourceGt = Gt.inv(bls12_381.pairing(g1Point, this.sigMpkG2));
+
+    const otpSourceBytes = fp12ToLEBytes(otpSourceGt);
+    const otp = await OneTimePad.fromSourceBytesAsync(otpSourceBytes);
+
+    const symmetricKey = new SymmetricKey();
+    const paddedKey = otp.padKey(symmetricKey);
+
+    const symmetricCiphertext = await symmetricKey.encryptAsync(plaintext);
+
+    return new BIBECiphertext(id, ctG2, paddedKey, symmetricCiphertext);
+  }
+
   /**
    * Encrypts a plaintext with associated data, producing a `Ciphertext`.
    * Matches Rust: Id::from_verifying_key_and_ad(vk, associated_data) then CTEncrypt.
    * The ciphertext Id must equal hash(vk || BCS(associated_data)) with ID_HASH_DST so the node can verify.
    */
   encrypt(plaintext: Serializable, associatedData: Serializable): Ciphertext {
-    const secretKey = ed25519.utils.randomSecretKey();
-    const publicKey = ed25519.getPublicKey(secretKey);
+    const ed = getCoreCrypto().ed25519;
+    const secretKey = ed.randomSecretKey();
+    const publicKey = ed.getPublicKey(secretKey);
 
     // Serialize associated data first (Rust: bcs::to_bytes(associated_data))
     const adSerializer = new Serializer();
@@ -203,7 +231,39 @@ export class EncryptionKey extends Serializable {
     toSignSerializer.serializeBytes(associatedDataBytes);
     const toSign = toSignSerializer.toUint8Array();
 
-    const signature = ed25519.sign(toSign, secretKey);
+    const signature = ed.sign(toSign, secretKey);
+
+    return new Ciphertext(publicKey, bibeCt, associatedDataBytes, signature);
+  }
+
+  /**
+   * Async variant of {@link encrypt} that uses native `crypto.subtle` for
+   * HKDF-SHA256, AES-128-GCM, and ephemeral Ed25519 signing when available
+   * (for example in browsers), falling back to synchronous backend primitives.
+   */
+  async encryptAsync(plaintext: Serializable, associatedData: Serializable): Promise<Ciphertext> {
+    const ed = getCoreCrypto().ed25519;
+    const ephemeralSigner = ed.createEphemeralSignerAsync ? await ed.createEphemeralSignerAsync() : undefined;
+    const secretKey = ephemeralSigner ? undefined : ed.randomSecretKey();
+    const publicKey = ephemeralSigner ? ephemeralSigner.publicKey : ed.getPublicKey(secretKey!);
+
+    const adSerializer = new Serializer();
+    associatedData.serialize(adSerializer);
+    const associatedDataBytes = adSerializer.toUint8Array();
+
+    const hashPreimage = new Uint8Array(publicKey.length + associatedDataBytes.length);
+    hashPreimage.set(publicKey, 0);
+    hashPreimage.set(associatedDataBytes, publicKey.length);
+    const hashedId = hashToFr(hashPreimage, ID_HASH_DST);
+
+    const bibeCt = await this.bibeEncryptAsync(plaintext, hashedId);
+
+    const toSignSerializer = new Serializer();
+    bibeCt.serialize(toSignSerializer);
+    toSignSerializer.serializeBytes(associatedDataBytes);
+    const toSign = toSignSerializer.toUint8Array();
+
+    const signature = ephemeralSigner ? await ephemeralSigner.sign(toSign) : ed.sign(toSign, secretKey!);
 
     return new Ciphertext(publicKey, bibeCt, associatedDataBytes, signature);
   }
