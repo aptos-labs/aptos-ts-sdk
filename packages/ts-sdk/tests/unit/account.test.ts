@@ -8,13 +8,11 @@ import {
   Ed25519PublicKey,
   Secp256k1PrivateKey,
   Secp256k1PublicKey,
-  Secp256k1Signature,
   Secp256r1PrivateKey,
   Secp256r1Signature,
   SigningScheme as AuthenticationKeyScheme,
   SigningSchemeInput,
   AnyPublicKey,
-  AnySignature,
   Ed25519Account,
   SingleKeyAccount,
   MultiKey,
@@ -229,22 +227,12 @@ describe("Account", () => {
       const secpAccount = Account.fromPrivateKey({ privateKey, address: accountAddress });
       // verifies an encoded message
       const signature1 = secpAccount.sign(messageEncoded);
+      expect(signature1.signature.toString()).toEqual(signatureHex);
       expect(secpAccount.verifySignature({ message: messageEncoded, signature: signature1 })).toBeTruthy();
-      expect(
-        secpAccount.verifySignature({
-          message: messageEncoded,
-          signature: new AnySignature(new Secp256k1Signature(signatureHex)),
-        }),
-      ).toBeTruthy();
       // verifies a string message
       const signature2 = secpAccount.sign(stringMessage);
+      expect(signature2.signature.toString()).toEqual(signatureHex);
       expect(secpAccount.verifySignature({ message: stringMessage, signature: signature2 })).toBeTruthy();
-      expect(
-        secpAccount.verifySignature({
-          message: stringMessage,
-          signature: new AnySignature(new Secp256k1Signature(signatureHex)),
-        }),
-      ).toBeTruthy();
     });
 
     it("signs a message with single signer ed25519 scheme and verifies successfully", () => {

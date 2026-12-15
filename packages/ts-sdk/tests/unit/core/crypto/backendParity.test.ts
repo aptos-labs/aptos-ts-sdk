@@ -125,6 +125,14 @@ describe("Native node:crypto vs Noble CryptoProvider parity", () => {
     expect(node.ed25519.verify(nobleSig, message, noblePub)).toBe(true);
   });
 
+  it("signs Secp256k1 deterministically (RFC 6979), byte-for-byte identical to noble", () => {
+    const sk = noble.secp256k1.randomSecretKey();
+    const msg = new Uint8Array([7, 7, 7]);
+    const sig = node.secp256k1.signSha3(msg, sk);
+    expect(node.secp256k1.signSha3(msg, sk)).toEqual(sig);
+    expect(sig).toEqual(noble.secp256k1.signSha3(msg, sk));
+  });
+
   it("cross-verifies Secp256k1 with canonical low-S enforcement and high-S rejection", () => {
     const priv = new Uint8Array(32).map((_, i) => (i * 11 + 5) & 0xff);
     const message = new TextEncoder().encode("secp256k1 cross-backend test");

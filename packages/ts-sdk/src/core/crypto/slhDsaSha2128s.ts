@@ -235,8 +235,11 @@ const REDACTED_PRIVATE_KEY = "SlhDsaSha2128sPrivateKey([REDACTED])";
  * worker (pass the AIP-80 string or the 48 bytes from `toUint8Array()`, and send back
  * `signature.toUint8Array()`) instead of on the main thread.
  *
- * Signing is deterministic (FIPS 205 `opt_rand = PK.seed`), matching the Aptos node and the
- * other Aptos SDKs: the same key and message always produce the same signature.
+ * By default, runtimes with native `node:crypto` SLH-DSA (Node.js 24.8+ / OpenSSL 3.5+ / Bun)
+ * produce hedged (randomized) FIPS 205 signatures, which are much faster and valid on-chain but
+ * differ on every call. Pass `{ deterministic: true }` to `sign()` for deterministic signatures
+ * (FIPS 205 `opt_rand = PK.seed`) that match the Aptos node and the other Aptos SDKs
+ * byte-for-byte. Runtimes without native SLH-DSA always sign deterministically.
  * @group Implementation
  * @category Serialization
  */
@@ -465,13 +468,18 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    * Sign the given message with the private key.
    * This function generates a cryptographic signature for the provided message.
    *
-   * Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context, using the
-   * deterministic variant (`opt_rand = PK.seed`) like the Aptos node and the other Aptos SDKs.
+   * Produces a FIPS 205 pure SLH-DSA-SHA2-128s signature with an empty context. With native
+   * `node:crypto` SLH-DSA (Node.js 24.8+ / OpenSSL 3.5+ / Bun) the default is hedged
+   * (randomized) signing, so repeated calls return different, equally valid signatures; pass
+   * `{ deterministic: true }` for the deterministic variant (`opt_rand = PK.seed`) used by the
+   * Aptos node and the other Aptos SDKs. Other runtimes always sign deterministically.
    *
-   * PERFORMANCE: blocks the calling thread for ~0.8 s (plus ~100 ms on the first call to derive
-   * PK.root). See the class documentation for running it in a worker.
+   * PERFORMANCE: the pure-JS (`@noble/post-quantum`) path, used for deterministic signing and on
+   * runtimes without native SLH-DSA, blocks the calling thread for ~0.8 s (plus ~100 ms on the
+   * first call to derive PK.root). See the class documentation for running it in a worker.
    *
    * @param message - A message in HexInput format to be signed.
+   * @param options - Optional signing options; see {@link SlhDsaSignOptions}.
    * @returns Signature - The generated signature for the provided message.
    * @throws Error if the private key has been cleared from memory.
    * @group Implementation

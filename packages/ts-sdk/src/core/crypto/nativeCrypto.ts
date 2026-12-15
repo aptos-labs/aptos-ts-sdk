@@ -458,6 +458,12 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
     spkiPrefix: Uint8Array,
     fallbackCurve: EcdsaCurveProvider,
     isSupported: () => boolean,
+    /**
+     * When `false`, signing always uses the deterministic (RFC 6979) fallback
+     * and only key/verify operations go native. `node:crypto` ECDSA signing is
+     * randomized, so it is only worth using where it is meaningfully faster.
+     */
+    nativeSigning: boolean,
   ): EcdsaCurveProvider {
     return {
       randomSecretKey: () => randomScalarInRange(curveN, randomBytes),
@@ -472,7 +478,7 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         return toPlainUint8Array(nc.ECDH.convertKey(compressed, curveName, undefined, undefined, "uncompressed"));
       },
       signSha3(message, privateKey) {
-        if (!isSupported()) return fallbackCurve.signSha3(message, privateKey);
+        if (!nativeSigning || !isSupported()) return fallbackCurve.signSha3(message, privateKey);
         const priv = getCachedPrivateKey(privateKey, () =>
           nc.createPrivateKey({ key: concatBytes(sec1Prefix, privateKey, sec1Suffix), format: "der", type: "sec1" }),
         );
@@ -580,6 +586,9 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         );
         return secp256k1Supported;
       },
+      // Deterministic RFC 6979 signing via @noble/curves: OpenSSL's secp256k1
+      // signing is not faster than noble, so keep reproducible signatures.
+      false,
     ),
     secp256r1: makeEcdsaCurve(
       "prime256v1",
@@ -593,6 +602,8 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         secp256r1Supported ??= probeEcdsaSha3(nc, "prime256v1", P256_SEC1_PREFIX, P256_SEC1_SUFFIX, P256_SPKI_PREFIX);
         return secp256r1Supported;
       },
+      // Native (randomized, low-S normalized) signing: ~13x faster than noble.
+      true,
     ),
   };
 }
