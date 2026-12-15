@@ -66,6 +66,7 @@ import {
   isLargeNumber,
   isEmptyOption,
   isString,
+  isArrayBuffer,
   throwTypeMismatch,
   convertNumber,
   isBcsI8,
@@ -759,7 +760,7 @@ function parseArgSync(
       if (arg instanceof Uint8Array) {
         return MoveVector.U8(arg);
       }
-      if (arg instanceof ArrayBuffer) {
+      if (isArrayBuffer(arg)) {
         return MoveVector.U8(new Uint8Array(arg));
       }
     }
@@ -868,7 +869,7 @@ function parseArgSync(
       typeof arg === "object" &&
       arg !== null &&
       !(arg instanceof Uint8Array) &&
-      !(arg instanceof ArrayBuffer) &&
+      !isArrayBuffer(arg) &&
       !Array.isArray(arg)
     ) {
       // Struct/enum arguments require async conversion
@@ -1062,7 +1063,7 @@ async function parseArgAsync(
       if (arg instanceof Uint8Array) {
         return MoveVector.U8(arg);
       }
-      if (arg instanceof ArrayBuffer) {
+      if (isArrayBuffer(arg)) {
         return MoveVector.U8(new Uint8Array(arg));
       }
     }
@@ -1200,7 +1201,7 @@ async function parseArgAsync(
       typeof arg === "object" &&
       arg !== null &&
       !(arg instanceof Uint8Array) &&
-      !(arg instanceof ArrayBuffer) &&
+      !isArrayBuffer(arg) &&
       !Array.isArray(arg)
     ) {
       // Check if aptosConfig is available for fetching module ABI

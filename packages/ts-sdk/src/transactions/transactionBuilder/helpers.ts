@@ -56,6 +56,30 @@ export function isString(arg: any): arg is string {
   return typeof arg === "string";
 }
 
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength")!.get!;
+
+/**
+ * Determines if the provided argument is an `ArrayBuffer`, including one created in another realm
+ * (iframe, worker, `node:vm` context), where `instanceof ArrayBuffer` returns false.
+ *
+ * Uses the `ArrayBuffer.prototype.byteLength` getter, which checks the internal buffer slot and
+ * throws for anything else (including `SharedArrayBuffer` and objects that spoof `Symbol.toStringTag`).
+ *
+ * @param arg - The value to check.
+ * @returns A boolean indicating whether the argument is an `ArrayBuffer`.
+ * @group Implementation
+ * @category Transactions
+ */
+export function isArrayBuffer(arg: unknown): arg is ArrayBuffer {
+  if (typeof arg !== "object" || arg === null) return false;
+  try {
+    arrayBufferByteLength.call(arg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Determines if the provided argument is of type number.
  *
