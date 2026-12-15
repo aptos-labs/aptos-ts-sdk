@@ -4,12 +4,7 @@
 import { isValidEcdsaSignatureRange, nativeCrypto, SECP256R1_N } from "./nativeCrypto.js";
 import { Deserializer, Serializer } from "../../bcs/index.js";
 import { Hex } from "../hex.js";
-import {
-  HexInput,
-  PrivateKeyVariants,
-  SigningScheme as AuthenticationKeyScheme,
-  AnyPublicKeyVariant,
-} from "../../types/index.js";
+import { HexInput, PrivateKeyVariants, SigningScheme, AnyPublicKeyVariant } from "../../types/index.js";
 import { PublicKey, VerifySignatureAsyncArgs } from "./publicKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { Signature } from "./signature.js";
@@ -251,7 +246,7 @@ export class Secp256r1PublicKey extends PublicKey {
     serializer.serializeU32AsUleb128(AnyPublicKeyVariant.Secp256r1);
     serializer.serializeFixedBytes(this.bcsToBytes());
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.SingleKey,
+      scheme: SigningScheme.SingleKey,
       input: serializer.toUint8Array(),
     });
   }

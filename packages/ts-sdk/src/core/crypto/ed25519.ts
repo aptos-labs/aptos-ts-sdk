@@ -6,7 +6,7 @@ import { Deserializer } from "../../bcs/deserializer.js";
 import { Serializable, Serializer } from "../../bcs/serializer.js";
 import { AuthenticationKey } from "../authenticationKey.js";
 import { Hex } from "../hex.js";
-import { HexInput, SigningScheme as AuthenticationKeyScheme, PrivateKeyVariants } from "../../types/index.js";
+import { HexInput, SigningScheme, PrivateKeyVariants } from "../../types/index.js";
 import { CKDPriv, deriveKey, HARDENED_OFFSET, isValidHardenedPath, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { AccountPublicKey, PublicKey, VerifySignatureArgs, VerifySignatureAsyncArgs } from "./publicKey.js";
@@ -186,7 +186,7 @@ export class Ed25519PublicKey extends AccountPublicKey {
    */
   authKey(): AuthenticationKey {
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.Ed25519,
+      scheme: SigningScheme.Ed25519,
       input: this.toUint8Array(),
     });
   }
