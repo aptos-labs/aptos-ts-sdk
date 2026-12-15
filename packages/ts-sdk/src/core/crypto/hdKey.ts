@@ -122,6 +122,8 @@ const removeApostrophes = (val: string): string => val.replace(/'/g, "");
  */
 export const splitPath = (path: string): Array<string> => path.split("/").slice(1).map(removeApostrophes);
 
+const VALID_MNEMONIC_WORD_COUNTS = new Set([12, 15, 18, 21, 24]);
+
 /**
  * Normalizes the mnemonic by removing extra whitespace and making it lowercase
  * @param mnemonic the mnemonic seed phrase
@@ -135,5 +137,9 @@ export const mnemonicToSeed = (mnemonic: string): Uint8Array => {
     .map((part) => part.toLowerCase())
     .join(" ")
     .normalize("NFKD");
+  const words = normalizedMnemonic.split(" ");
+  if (!VALID_MNEMONIC_WORD_COUNTS.has(words.length)) {
+    throw new Error("Invalid mnemonic");
+  }
   return nativeCrypto.pbkdf2Sha512(normalizedMnemonic, "mnemonic", 2048, 64);
 };

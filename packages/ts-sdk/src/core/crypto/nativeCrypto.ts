@@ -360,9 +360,50 @@ export function createNobleCrypto(): CryptoProvider {
   };
 }
 
-function probeSha3(nc: NodeCryptoLike): boolean {
+function probeHash(nc: NodeCryptoLike, algorithm: string, expectedLength: number): boolean {
   try {
-    return nc.createHash("sha3-256").update(new Uint8Array(0)).digest().length === 32;
+    return (
+      typeof nc.createHash === "function" &&
+      nc.createHash(algorithm).update(new Uint8Array(0)).digest().length === expectedLength
+    );
+  } catch {
+    return false;
+  }
+}
+
+function probeHmacSha512(nc: NodeCryptoLike): boolean {
+  try {
+    return (
+      typeof nc.createHmac === "function" &&
+      nc.createHmac("sha512", new Uint8Array(1)).update(new Uint8Array(0)).digest().length === 64
+    );
+  } catch {
+    return false;
+  }
+}
+
+function probeHkdfSha256(nc: NodeCryptoLike): boolean {
+  try {
+    return (
+      typeof nc.hkdfSync === "function" &&
+      nc.hkdfSync("sha256", new Uint8Array(1), new Uint8Array(0), new Uint8Array(0), 32).byteLength === 32
+    );
+  } catch {
+    return false;
+  }
+}
+
+function probePbkdf2Sha512(nc: NodeCryptoLike): boolean {
+  try {
+    return typeof nc.pbkdf2Sync === "function" && nc.pbkdf2Sync("a", "b", 1, 32, "sha512").length === 32;
+  } catch {
+    return false;
+  }
+}
+
+function probeRandomBytes(nc: NodeCryptoLike): boolean {
+  try {
+    return typeof nc.randomBytes === "function" && nc.randomBytes(16).length === 16;
   } catch {
     return false;
   }
@@ -435,10 +476,14 @@ function probeEcdsaSha3(
 }
 
 export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): CryptoProvider {
-  const hasSha3 = probeSha3(nc);
-  const hasHkdf = typeof nc.hkdfSync === "function";
-  const hasPbkdf2 = typeof nc.pbkdf2Sync === "function";
+  let sha3Supported: boolean | undefined;
+  let sha256Supported: boolean | undefined;
+  let sha512Supported: boolean | undefined;
+  let hmacSha512Supported: boolean | undefined;
+  let hkdfSupported: boolean | undefined;
+  let pbkdf2Supported: boolean | undefined;
   let aes128GcmSupported: boolean | undefined;
+  let randomBytesSupported: boolean | undefined;
   const privHandleCache = new WeakMap<Uint8Array, NodeKeyObject>();
 
   let ed25519Supported: boolean | undefined;
@@ -454,7 +499,11 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
     return handle;
   };
 
-  const randomBytes = (length: number): Uint8Array => toPlainUint8Array(nc.randomBytes(length));
+  const randomBytes = (length: number): Uint8Array => {
+    randomBytesSupported ??= probeRandomBytes(nc);
+    if (!randomBytesSupported) return fallback.randomBytes(length);
+    return toPlainUint8Array(nc.randomBytes(length));
+  };
 
   function makeEcdsaCurve(
     curveName: "secp256k1" | "prime256v1",
@@ -473,7 +522,9 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         return toPlainUint8Array(ecdh.getPublicKey());
       },
       decompressPublicKey(compressed) {
-        if (!isSupported()) return fallbackCurve.decompressPublicKey(compressed);
+        if (!isSupported() || typeof nc.ECDH?.convertKey !== "function") {
+          return fallbackCurve.decompressPublicKey(compressed);
+        }
         return toPlainUint8Array(nc.ECDH.convertKey(compressed, curveName, undefined, undefined, "uncompressed"));
       },
       // Signing stays on @noble/curves: node:crypto ECDSA always uses a random
@@ -497,24 +548,40 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
   return {
     name: "node",
     sha3_256(data) {
-      if (!hasSha3) return fallback.sha3_256(data);
+      sha3Supported ??= probeHash(nc, "sha3-256", 32);
+      if (!sha3Supported) return fallback.sha3_256(data);
       return toPlainUint8Array(nc.createHash("sha3-256").update(data).digest());
     },
     sha3_256Chunks(chunks) {
-      if (!hasSha3) return fallback.sha3_256Chunks(chunks);
+      sha3Supported ??= probeHash(nc, "sha3-256", 32);
+      if (!sha3Supported) return fallback.sha3_256Chunks(chunks);
       const h = nc.createHash("sha3-256");
       for (const chunk of chunks) h.update(chunk);
       return toPlainUint8Array(h.digest());
     },
-    sha256: (data) => toPlainUint8Array(nc.createHash("sha256").update(data).digest()),
-    sha512: (data) => toPlainUint8Array(nc.createHash("sha512").update(data).digest()),
-    hmacSha512: (key, data) => toPlainUint8Array(nc.createHmac("sha512", key).update(data).digest()),
+    sha256(data) {
+      sha256Supported ??= probeHash(nc, "sha256", 32);
+      if (!sha256Supported) return fallback.sha256(data);
+      return toPlainUint8Array(nc.createHash("sha256").update(data).digest());
+    },
+    sha512(data) {
+      sha512Supported ??= probeHash(nc, "sha512", 64);
+      if (!sha512Supported) return fallback.sha512(data);
+      return toPlainUint8Array(nc.createHash("sha512").update(data).digest());
+    },
+    hmacSha512(key, data) {
+      hmacSha512Supported ??= probeHmacSha512(nc);
+      if (!hmacSha512Supported) return fallback.hmacSha512(key, data);
+      return toPlainUint8Array(nc.createHmac("sha512", key).update(data).digest());
+    },
     hkdfSha256(ikm, salt, info, length) {
-      if (!hasHkdf || !nc.hkdfSync) return fallback.hkdfSha256(ikm, salt, info, length);
+      hkdfSupported ??= probeHkdfSha256(nc);
+      if (!hkdfSupported || !nc.hkdfSync) return fallback.hkdfSha256(ikm, salt, info, length);
       return toPlainUint8Array(nc.hkdfSync("sha256", ikm, salt, info, length));
     },
     pbkdf2Sha512(password, salt, iterations, keyLength) {
-      if (!hasPbkdf2 || !nc.pbkdf2Sync) return fallback.pbkdf2Sha512(password, salt, iterations, keyLength);
+      pbkdf2Supported ??= probePbkdf2Sha512(nc);
+      if (!pbkdf2Supported || !nc.pbkdf2Sync) return fallback.pbkdf2Sha512(password, salt, iterations, keyLength);
       return toPlainUint8Array(nc.pbkdf2Sync(password, salt, iterations, keyLength, "sha512"));
     },
     aes128GcmEncrypt(key, nonce, plaintext) {

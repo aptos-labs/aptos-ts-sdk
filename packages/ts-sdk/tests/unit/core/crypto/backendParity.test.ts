@@ -229,6 +229,79 @@ describe("hashes, MACs, KDFs, and AES-GCM: native vs noble byte-for-byte", () =>
     expect(provider.aes128GcmEncrypt(key, nonce, data)).toEqual(noble.aes128GcmEncrypt(key, nonce, data));
   });
 
+  it("handles a partial node:crypto provider by probing hashing, HMAC, KDFs, AES-GCM, and randomBytes independently", () => {
+    const data = new TextEncoder().encode("partial node:crypto provider test");
+    const chunks = [data.subarray(0, 8), data.subarray(8)];
+    const key = rand(32);
+    const key16 = rand(16);
+    const nonce12 = rand(12);
+    const salt = new TextEncoder().encode("salt");
+    const info = new TextEncoder().encode("info");
+
+    // Provider with ONLY sha256 working via createHash (sha3-256 and sha512 throw),
+    // and no createHmac, hkdfSync, pbkdf2Sync, createCipheriv, or randomBytes.
+    let sha256Calls = 0;
+    const partial = {
+      createHash(algorithm: string) {
+        if (algorithm === "sha256") {
+          sha256Calls += 1;
+          return nc.createHash("sha256");
+        }
+        throw new Error(`Digest method not supported: ${algorithm}`);
+      },
+    } as unknown as NodeCryptoLike;
+
+    const provider = createNodeCrypto(partial, noble);
+
+    // sha256 uses native createHash; sha3-256 and sha512 fall back independently.
+    expectSameBytes("partial sha256", provider.sha256(data), noble.sha256(data));
+    expect(sha256Calls).toBeGreaterThanOrEqual(2); // probe + actual call
+    expectSameBytes("partial sha3_256", provider.sha3_256(data), noble.sha3_256(data));
+    expectSameBytes("partial sha3_256Chunks", provider.sha3_256Chunks(chunks), noble.sha3_256Chunks(chunks));
+    expectSameBytes("partial sha512", provider.sha512(data), noble.sha512(data));
+
+    // Missing createHmac, hkdfSync, pbkdf2Sync, createCipheriv, and randomBytes fall back cleanly.
+    expectSameBytes("partial hmacSha512", provider.hmacSha512(key, data), noble.hmacSha512(key, data));
+    expectSameBytes(
+      "partial hkdfSha256",
+      provider.hkdfSha256(key, salt, info, 32),
+      noble.hkdfSha256(key, salt, info, 32),
+    );
+    expectSameBytes(
+      "partial pbkdf2Sha512",
+      provider.pbkdf2Sha512("mnemonic phrase", "mnemonic", 2048, 64),
+      noble.pbkdf2Sha512("mnemonic phrase", "mnemonic", 2048, 64),
+    );
+    expectSameBytes(
+      "partial aes128GcmEncrypt",
+      provider.aes128GcmEncrypt(key16, nonce12, data),
+      noble.aes128GcmEncrypt(key16, nonce12, data),
+    );
+    const bytes = provider.randomBytes(32);
+    expectPlainUint8Array(bytes);
+    expect(bytes).toHaveLength(32);
+    expect(provider.ed25519.randomSecretKey()).toHaveLength(32);
+    expect(provider.secp256k1.randomSecretKey()).toHaveLength(32);
+    expect(provider.secp256r1.randomSecretKey()).toHaveLength(32);
+
+    // Reverse: sha512 works natively while sha256 and sha3-256 throw.
+    let sha512Calls = 0;
+    const sha512Only = {
+      createHash(algorithm: string) {
+        if (algorithm === "sha512") {
+          sha512Calls += 1;
+          return nc.createHash("sha512");
+        }
+        throw new Error(`Digest method not supported: ${algorithm}`);
+      },
+    } as unknown as NodeCryptoLike;
+    const sha512Provider = createNodeCrypto(sha512Only, noble);
+    expectSameBytes("sha512Only sha512", sha512Provider.sha512(data), noble.sha512(data));
+    expect(sha512Calls).toBeGreaterThanOrEqual(2);
+    expectSameBytes("sha512Only sha256", sha512Provider.sha256(data), noble.sha256(data));
+    expectSameBytes("sha512Only sha3_256", sha512Provider.sha3_256(data), noble.sha3_256(data));
+  });
+
   it("CSPRNG returns plain Uint8Arrays of the requested length", () => {
     for (const len of [0, 1, 12, 32, 128]) {
       const bytes = native.randomBytes(len);
