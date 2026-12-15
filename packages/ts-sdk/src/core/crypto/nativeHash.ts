@@ -14,10 +14,21 @@ interface NodeHashCryptoLike {
   randomBytes(size: number): Uint8Array;
 }
 
-export function toPlainUint8Array(buf: Uint8Array | ArrayBuffer): Uint8Array {
-  const view = buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf;
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
+/**
+ * Copies native output (a Node `Buffer`, any `ArrayBufferView`, or an
+ * `ArrayBuffer`) into a fresh, unpooled plain `Uint8Array`.
+ *
+ * Uses `ArrayBuffer.isView` rather than `instanceof`: `instanceof ArrayBuffer`
+ * is realm-specific, so an `ArrayBuffer` from another realm (a `node:vm`
+ * context, an iframe, a worker-transferred polyfill) would otherwise be treated
+ * as a view and copied as zeros.
+ */
+export function toPlainUint8Array(buf: ArrayBufferView | ArrayBufferLike): Uint8Array {
+  const source = ArrayBuffer.isView(buf)
+    ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+    : new Uint8Array(buf);
+  const copy = new Uint8Array(source.byteLength);
+  copy.set(source);
   return copy;
 }
 
