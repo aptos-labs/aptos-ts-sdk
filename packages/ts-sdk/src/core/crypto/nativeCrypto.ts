@@ -261,6 +261,32 @@ function probeSha3(nc: NodeCryptoLike): boolean {
   }
 }
 
+function nativeAes128GcmEncrypt(
+  nc: NodeCryptoLike,
+  key: Uint8Array,
+  nonce: Uint8Array,
+  plaintext: Uint8Array,
+): Uint8Array {
+  const cipher = nc.createCipheriv("aes-128-gcm", key, nonce);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  return concatBytes(part1, part2, tag);
+}
+
+function probeAes128Gcm(nc: NodeCryptoLike, fallback: CryptoProvider): boolean {
+  try {
+    const key = new Uint8Array(16).fill(1);
+    const nonce = new Uint8Array(12).fill(2);
+    const plaintext = new Uint8Array([1, 2, 3]);
+    const actual = nativeAes128GcmEncrypt(nc, key, nonce, plaintext);
+    const expected = fallback.aes128GcmEncrypt(key, nonce, plaintext);
+    return actual.length === expected.length && actual.every((byte, i) => byte === expected[i]);
+  } catch {
+    return false;
+  }
+}
+
 function probeEd25519(nc: NodeCryptoLike): boolean {
   try {
     const seed = new Uint8Array(32).fill(1);
@@ -305,6 +331,7 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
   const hasSha3 = probeSha3(nc);
   const hasHkdf = typeof nc.hkdfSync === "function";
   const hasPbkdf2 = typeof nc.pbkdf2Sync === "function";
+  let aes128GcmSupported: boolean | undefined;
   const privHandleCache = new WeakMap<Uint8Array, NodeKeyObject>();
 
   let ed25519Supported: boolean | undefined;
@@ -389,11 +416,11 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       return toPlainUint8Array(nc.pbkdf2Sync(password, salt, iterations, keyLength, "sha512"));
     },
     aes128GcmEncrypt(key, nonce, plaintext) {
-      const cipher = nc.createCipheriv("aes-128-gcm", key, nonce);
-      const part1 = cipher.update(plaintext);
-      const part2 = cipher.final();
-      const tag = cipher.getAuthTag();
-      return concatBytes(part1, part2, tag);
+      // Probed like every other primitive: partial node:crypto implementations
+      // (e.g. edge runtimes with Node compatibility shims) may lack AES-GCM.
+      aes128GcmSupported ??= probeAes128Gcm(nc, fallback);
+      if (!aes128GcmSupported) return fallback.aes128GcmEncrypt(key, nonce, plaintext);
+      return nativeAes128GcmEncrypt(nc, key, nonce, plaintext);
     },
     randomBytes,
     clearKeyHandle(keyBytes) {

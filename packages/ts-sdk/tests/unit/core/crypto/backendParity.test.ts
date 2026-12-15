@@ -6,12 +6,14 @@ import {
   bigIntToBytesBE32,
   bytesToBigIntBE,
   createNobleCrypto,
+  createNodeCrypto,
   isCanonicalLowSSignature,
   nativeCrypto,
   SECP256K1_HALF_N,
   SECP256K1_N,
   SECP256R1_HALF_N,
   SECP256R1_N,
+  tryGetNodeCrypto,
 } from "../../../../src/core/crypto/nativeCrypto.js";
 import { Secp256r1PublicKey, Secp256r1Signature } from "../../../../src/core/crypto/secp256r1.js";
 import {
@@ -87,6 +89,22 @@ describe("Native node:crypto vs Noble CryptoProvider parity", () => {
     const nRand = node.randomBytes(32);
     expectPlainUint8Array(nRand);
     expect(nRand).toHaveLength(32);
+  });
+
+  it("falls back to noble AES-128-GCM when node:crypto lacks the cipher", () => {
+    const nc = tryGetNodeCrypto();
+    expect(nc).toBeDefined();
+    const withoutAes = {
+      ...nc!,
+      createCipheriv: () => {
+        throw new Error("Unknown cipher");
+      },
+    };
+    const provider = createNodeCrypto(withoutAes, noble);
+    const key = new Uint8Array(16).fill(7);
+    const nonce = new Uint8Array(12).fill(9);
+    const data = new Uint8Array([4, 5, 6]);
+    expect(provider.aes128GcmEncrypt(key, nonce, data)).toEqual(noble.aes128GcmEncrypt(key, nonce, data));
   });
 
   it("cross-verifies Ed25519 between node and noble", () => {
