@@ -117,6 +117,7 @@
     "test:tree-shaking": "node tests/bundle-size/check-tree-shaking.mjs",
     "test:coverage": "vitest run --coverage",
     "unit-test": "vitest run --config vitest.config.unit.ts",
+    "unit-test:noble": "vitest run --config vitest.config.unit-noble.ts",
     "test:coverage:unit": "vitest run --coverage --config vitest.config.unit.ts",
     "e2e-test": "vitest run tests/e2e",
     "e2e-encrypted": "vitest run tests/e2e/transaction/encryptedTransaction.test.ts --config vitest.config.e2e-devnet.ts",

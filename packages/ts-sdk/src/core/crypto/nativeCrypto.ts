@@ -54,19 +54,6 @@ export function isCanonicalLowSSignature(signature: Uint8Array, n: bigint, halfN
   return r >= 1n && r < n && s >= 1n && s <= halfN;
 }
 
-function normalizeLowS(signature: Uint8Array, n: bigint, halfN: bigint): Uint8Array {
-  if (signature.length !== 64) {
-    throw new Error(`Expected 64-byte ECDSA signature, got ${signature.length}`);
-  }
-  const out = new Uint8Array(64);
-  out.set(signature);
-  const s = bytesToBigIntBE(out.subarray(32, 64));
-  if (s > halfN) {
-    out.set(bigIntToBytesBE32(n - s), 32);
-  }
-  return out;
-}
-
 function randomScalarInRange(n: bigint, randomBytes: (length: number) => Uint8Array): Uint8Array {
   for (;;) {
     const candidate = randomBytes(32);
@@ -170,6 +157,24 @@ function verifyEd25519Noble(signature: Uint8Array, message: Uint8Array, publicKe
     const k = bytesToBigIntLE(sha512(concatBytes(rBytes, publicKey, message))) % ED25519_L;
     // [S]B - [k]A == R  (exact point equality, no cofactor clearing)
     return Point.BASE.multiplyUnsafe(S).subtract(A.multiplyUnsafe(k)).equals(R);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Input checks shared by every ECDSA provider so they agree on malformed input:
+ * a 64-byte canonical low-S `r || s` signature and a 65-byte uncompressed
+ * (`0x04 || X || Y`) public key. Anything else verifies as `false`.
+ */
+function isWellFormedEcdsaInput(signature: Uint8Array, publicKey: Uint8Array, n: bigint, halfN: bigint): boolean {
+  return publicKey.length === 65 && publicKey[0] === 0x04 && isCanonicalLowSSignature(signature, n, halfN);
+}
+
+/** Runs a noble verification, mapping thrown errors (invalid points etc.) to `false`. */
+function nobleVerifies(verify: () => boolean): boolean {
+  try {
+    return verify();
   } catch {
     return false;
   }
@@ -340,7 +345,8 @@ export function createNobleCrypto(): CryptoProvider {
       decompressPublicKey: (compressed) => secp256k1.Point.fromBytes(compressed).toBytes(false),
       signSha3: (message, privateKey) => secp256k1.sign(sha3_256(message), privateKey, { lowS: true, prehash: false }),
       verifySha3: (signature, message, publicKey) =>
-        secp256k1.verify(signature, sha3_256(message), publicKey, { lowS: true, prehash: false }),
+        isWellFormedEcdsaInput(signature, publicKey, SECP256K1_N, SECP256K1_HALF_N) &&
+        nobleVerifies(() => secp256k1.verify(signature, sha3_256(message), publicKey, { lowS: true, prehash: false })),
     },
     secp256r1: {
       randomSecretKey: () => p256.utils.randomSecretKey(),
@@ -348,7 +354,8 @@ export function createNobleCrypto(): CryptoProvider {
       decompressPublicKey: (compressed) => p256.Point.fromBytes(compressed).toBytes(false),
       signSha3: (message, privateKey) => p256.sign(sha3_256(message), privateKey, { prehash: false }),
       verifySha3: (signature, message, publicKey) =>
-        p256.verify(signature, sha3_256(message), publicKey, { prehash: false, lowS: true }),
+        isWellFormedEcdsaInput(signature, publicKey, SECP256R1_N, SECP256R1_HALF_N) &&
+        nobleVerifies(() => p256.verify(signature, sha3_256(message), publicKey, { prehash: false, lowS: true })),
     },
   };
 }
@@ -453,17 +460,9 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
     curveName: "secp256k1" | "prime256v1",
     curveN: bigint,
     curveHalfN: bigint,
-    sec1Prefix: Uint8Array,
-    sec1Suffix: Uint8Array,
     spkiPrefix: Uint8Array,
     fallbackCurve: EcdsaCurveProvider,
     isSupported: () => boolean,
-    /**
-     * When `false`, signing always uses the deterministic (RFC 6979) fallback
-     * and only key/verify operations go native. `node:crypto` ECDSA signing is
-     * randomized, so it is only worth using where it is meaningfully faster.
-     */
-    nativeSigning: boolean,
   ): EcdsaCurveProvider {
     return {
       randomSecretKey: () => randomScalarInRange(curveN, randomBytes),
@@ -477,17 +476,14 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         if (!isSupported()) return fallbackCurve.decompressPublicKey(compressed);
         return toPlainUint8Array(nc.ECDH.convertKey(compressed, curveName, undefined, undefined, "uncompressed"));
       },
-      signSha3(message, privateKey) {
-        if (!nativeSigning || !isSupported()) return fallbackCurve.signSha3(message, privateKey);
-        const priv = getCachedPrivateKey(privateKey, () =>
-          nc.createPrivateKey({ key: concatBytes(sec1Prefix, privateKey, sec1Suffix), format: "der", type: "sec1" }),
-        );
-        const rawSig = nc.sign("sha3-256", message, { key: priv, dsaEncoding: "ieee-p1363" });
-        return normalizeLowS(rawSig, curveN, curveHalfN);
-      },
+      // Signing stays on @noble/curves: node:crypto ECDSA always uses a random
+      // nonce, while the SDK guarantees deterministic RFC 6979 signatures on
+      // every runtime. Key derivation and verification are native.
+      signSha3: (message, privateKey) => fallbackCurve.signSha3(message, privateKey),
       verifySha3(signature, message, publicKey) {
         if (!isSupported()) return fallbackCurve.verifySha3(signature, message, publicKey);
-        if (!isCanonicalLowSSignature(signature, curveN, curveHalfN)) return false;
+        // OpenSSL accepts high-S signatures; enforce Aptos canonical low-S first.
+        if (!isWellFormedEcdsaInput(signature, publicKey, curveN, curveHalfN)) return false;
         try {
           const pub = nc.createPublicKey({ key: concatBytes(spkiPrefix, publicKey), format: "der", type: "spki" });
           return nc.verify("sha3-256", message, { key: pub, dsaEncoding: "ieee-p1363" }, signature);
@@ -572,8 +568,6 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       "secp256k1",
       SECP256K1_N,
       SECP256K1_HALF_N,
-      SECP256K1_SEC1_PREFIX,
-      SECP256K1_SEC1_SUFFIX,
       SECP256K1_SPKI_PREFIX,
       fallback.secp256k1,
       () => {
@@ -586,25 +580,11 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         );
         return secp256k1Supported;
       },
-      // Deterministic RFC 6979 signing via @noble/curves: OpenSSL's secp256k1
-      // signing is not faster than noble, so keep reproducible signatures.
-      false,
     ),
-    secp256r1: makeEcdsaCurve(
-      "prime256v1",
-      SECP256R1_N,
-      SECP256R1_HALF_N,
-      P256_SEC1_PREFIX,
-      P256_SEC1_SUFFIX,
-      P256_SPKI_PREFIX,
-      fallback.secp256r1,
-      () => {
-        secp256r1Supported ??= probeEcdsaSha3(nc, "prime256v1", P256_SEC1_PREFIX, P256_SEC1_SUFFIX, P256_SPKI_PREFIX);
-        return secp256r1Supported;
-      },
-      // Native (randomized, low-S normalized) signing: ~13x faster than noble.
-      true,
-    ),
+    secp256r1: makeEcdsaCurve("prime256v1", SECP256R1_N, SECP256R1_HALF_N, P256_SPKI_PREFIX, fallback.secp256r1, () => {
+      secp256r1Supported ??= probeEcdsaSha3(nc, "prime256v1", P256_SEC1_PREFIX, P256_SEC1_SUFFIX, P256_SPKI_PREFIX);
+      return secp256r1Supported;
+    }),
   };
 }
 

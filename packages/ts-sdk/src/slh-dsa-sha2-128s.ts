@@ -10,4 +10,3 @@
  * @packageDocumentation
  */
 export * from "./core/crypto/slhDsaSha2128s.js";
-export type { SlhDsaSignOptions } from "./core/crypto/slhDsaBackend.js";

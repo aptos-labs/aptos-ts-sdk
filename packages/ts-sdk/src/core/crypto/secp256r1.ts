@@ -363,12 +363,6 @@ export class Secp256r1PrivateKey extends PrivateKey {
    * The message is SHA3-256 hashed before signing (matching the Aptos-side
    * Secp256r1 signing convention).
    *
-   * Signatures are always canonical low-S and valid on-chain, but they are not
-   * reproducible: on Node.js, Bun, and Deno, native `node:crypto` ECDSA uses a
-   * fresh random nonce, so signing the same message twice yields different
-   * signatures. Browsers and React Native (`@noble/curves`) sign deterministically
-   * (RFC 6979). Compare signatures by verifying them, not by their bytes.
-   *
    * @param message - The exact bytes to sign.
    * @returns The generated signature for the provided bytes.
    * @throws Error if the private key has been cleared from memory.
@@ -505,7 +499,6 @@ export class Secp256r1PrivateKey extends PrivateKey {
       keyBytes.fill(0xff);
       crypto.getRandomValues(keyBytes);
       keyBytes.fill(0);
-      nativeCrypto.clearKeyHandle?.(keyBytes);
       this.cleared = true;
     }
   }

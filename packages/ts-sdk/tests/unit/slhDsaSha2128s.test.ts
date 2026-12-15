@@ -385,17 +385,12 @@ describe("SLH-DSA-SHA2-128s cross-SDK fixture vectors", () => {
       const detSigBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
       expect(Hex.fromHexInput(detSigBytes).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
 
-      // Explicit deterministic signing must match the chain's deterministic FIPS 205 vector byte-for-byte.
-      const sdkPrivateKey = new SlhDsaSha2128sPrivateKey(v.seed_hex, false);
-      const sdkDetSig = sdkPrivateKey.sign(messageBytes, { deterministic: true });
-      expect(Hex.fromHexInput(sdkDetSig.toUint8Array()).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
+      // The SDK signing path must produce the chain's deterministic signature byte-for-byte.
+      const sdkSig = new SlhDsaSha2128sPrivateKey(v.seed_hex, false).sign(messageBytes);
+      expect(Hex.fromHexInput(sdkSig.toUint8Array()).toStringWithoutPrefix()).toBe(v.deterministic_signature_hex);
       expect(createHash("sha256").update(detSigBytes).digest("hex")).toBe(v.deterministic_signature_sha256_hex);
 
       const pk = new SlhDsaSha2128sPublicKey(v.public_key_hex);
-      // Default signing (hedged when native node:crypto SLH-DSA is available, else deterministic) must verify cleanly.
-      const sdkDefaultSig = sdkPrivateKey.sign(messageBytes);
-      expect(pk.verifySignature({ message: messageBytes, signature: sdkDefaultSig })).toBe(true);
-
       const sig = new SlhDsaSha2128sSignature(v.deterministic_signature_hex);
       expect(pk.verifySignature({ message: messageBytes, signature: sig })).toBe(true);
 

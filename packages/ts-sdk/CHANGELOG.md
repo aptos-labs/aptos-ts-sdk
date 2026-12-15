@@ -4,15 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
-## Added
-
-- Add optional `{ deterministic?: boolean }` signing option (`SlhDsaSignOptions`) to `SlhDsaSha2128sPrivateKey.sign()`.
-
 ## Changed
 
-- **Breaking (behavioral):** On Node.js, Bun, and Deno, `Secp256r1PrivateKey.sign()` now uses native randomized ECDSA (normalized to canonical low-S, ~13× faster) instead of deterministic RFC 6979, so signing the same message twice yields different signatures (and re-signing a transaction yields a different transaction hash). Signatures remain valid on-chain; compare them by verifying, not by bytes. Browsers and React Native still sign deterministically.
-- **Breaking (behavioral):** On runtimes with native SLH-DSA (Node.js 24.8+ / OpenSSL 3.5+ / Bun), `SlhDsaSha2128sPrivateKey.sign()` now defaults to hedged (randomized) FIPS 205 signing instead of deterministic signing. Pass `{ deterministic: true }` to get the previous byte-for-byte deterministic signatures (matching the Aptos node and other SDKs).
-- Use native `node:crypto` on Node.js, Bun, and Deno (auto-detected via `process.getBuiltinModule("node:crypto")` with per-primitive `@noble/*` fallback for browsers, React Native, and unsupported algorithms) for SHA3-256, SHA-256, SHA-512, HMAC-SHA512, HKDF-SHA256, PBKDF2-SHA512, AES-128-GCM, CSPRNG, Ed25519, Secp256k1 (key operations and canonical low-S verification; signing stays deterministic RFC 6979 via `@noble/curves`, so Secp256k1 signatures are unchanged), Secp256r1 (canonical low-S ECDSA), and SLH-DSA-SHA2-128s (native verify and hedged signing on Node 24.8+ / OpenSSL 3.5+ / Bun, with `@noble/post-quantum` fallback for 48-byte seed expansion, `{ deterministic: true }`, and older runtimes).
+- Use native `node:crypto` on Node.js, Bun, and Deno (auto-detected via `process.getBuiltinModule("node:crypto")`, with a per-primitive `@noble/*` fallback for browsers, React Native, and algorithms a runtime lacks) for SHA3-256, SHA-256, SHA-512, HMAC-SHA512, HKDF-SHA256, PBKDF2-SHA512, AES-128-GCM, CSPRNG, Ed25519 key derivation / signing / verification, Secp256k1 and Secp256r1 key derivation and (canonical low-S) verification, and SLH-DSA-SHA2-128s verification (Node.js 24.8+ / OpenSSL 3.5+). Signing output is unchanged and deterministic on every runtime: Ed25519 (RFC 8032), Secp256k1 / Secp256r1 (RFC 6979, via `@noble/curves`, since `node:crypto` ECDSA only uses random nonces), and SLH-DSA (FIPS 205 `opt_rand = PK.seed`, via `@noble/post-quantum`, since `node:crypto` only offers hedged signing).
+- Develop and run CI on Node.js 24 (`.node-version` `v24.24.0`) so native SLH-DSA verification is exercised; the package still supports Node.js >= 22. The SDK unit suite now also runs on the pure-JS `@noble/*` providers (`pnpm unit-test:noble`), and `tests/unit/core/crypto/backendParity.test.ts` checks native and `@noble/*` outputs byte-for-byte and their accept/reject decisions on valid, malformed, and malicious signatures.
 - Update `projects/gas-station` `@aptos-labs/ts-sdk` devDependency from `^7.5.0` to `^8.0.2`.
 
 ## Fixed

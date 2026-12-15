@@ -397,7 +397,6 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
       crypto.getRandomValues(keyBytes);
       // Pass 4: Zeros pattern (final state)
       keyBytes.fill(0);
-      nativeCrypto.clearKeyHandle?.(keyBytes);
       this.cleared = true;
     }
   }

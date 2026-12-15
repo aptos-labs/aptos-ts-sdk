@@ -1,22 +1,24 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
+import * as nodeCryptoModule from "node:crypto";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
-import { Ed25519PublicKey, Ed25519Signature } from "../../../../src";
+import { Ed25519PublicKey, Ed25519Signature } from "../../../../src/index.js";
 import {
   createNobleCrypto,
   createNodeCrypto,
   ED25519_SMALL_ORDER_ENCODINGS,
   isStrictEd25519PointEncoding,
-  tryGetNodeCrypto,
+  type NodeCryptoLike,
 } from "../../../../src/core/crypto/nativeCrypto.js";
 
 const { Point } = ed25519;
 const L = Point.Fn.ORDER;
 const noble = createNobleCrypto();
-const node = createNodeCrypto(tryGetNodeCrypto()!, noble);
+// Import node:crypto directly so this also runs under `pnpm unit-test:noble`.
+const node = createNodeCrypto(nodeCryptoModule as unknown as NodeCryptoLike, noble);
 const providers = [noble, node];
 
 const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g)!.map((b) => Number.parseInt(b, 16)));
