@@ -31,6 +31,7 @@ import {
   ED25519_SMALL_ORDER_ENCODINGS,
   type EcdsaCurveProvider,
   isCanonicalLowSSignature,
+  isSecp256k1NativeUnsafeRuntime,
   nativeCrypto,
   type NodeCryptoLike,
   SECP256K1_HALF_N,
@@ -309,6 +310,57 @@ describe("hashes, MACs, KDFs, and AES-GCM: native vs noble byte-for-byte", () =>
       expect(bytes).toHaveLength(len);
     }
   });
+
+  it("zeroes temporary Ed25519 PKCS#8 DER buffers after native import", () => {
+    const capturedBuffers: Uint8Array[] = [];
+    const spyingNc: NodeCryptoLike = {
+      ...nc,
+      createPrivateKey(input) {
+        capturedBuffers.push(input.key);
+        return nc.createPrivateKey(input);
+      },
+    };
+    const provider = createNodeCrypto(spyingNc, noble);
+    const sk = rand(32);
+    const msg = rand(16);
+    provider.ed25519.getPublicKey(sk);
+    provider.ed25519.sign(msg, sk);
+    expect(capturedBuffers.length).toBeGreaterThanOrEqual(2);
+    // The last captured buffer is the real key import (after the probe).
+    const importedDer = capturedBuffers[capturedBuffers.length - 1];
+    expect(importedDer.every((b) => b === 0)).toBe(true);
+  });
+
+  it("skips native secp256k1 ECDH probing on affected Deno < 2.9 runtimes", () => {
+    expect(isSecp256k1NativeUnsafeRuntime("2.6.8")).toBe(true);
+    expect(isSecp256k1NativeUnsafeRuntime("2.8.9")).toBe(true);
+    expect(isSecp256k1NativeUnsafeRuntime("1.46.0")).toBe(true);
+    expect(isSecp256k1NativeUnsafeRuntime("2.9.0")).toBe(false);
+    expect(isSecp256k1NativeUnsafeRuntime("2.9.9")).toBe(false);
+    expect(isSecp256k1NativeUnsafeRuntime("3.0.0")).toBe(false);
+
+    const g = globalThis as { Deno?: { version?: { deno?: string } } };
+    const prevDeno = g.Deno;
+    let ecdhCalled = false;
+    try {
+      g.Deno = { version: { deno: "2.6.8" } };
+      const guardedNc: NodeCryptoLike = {
+        ...nc,
+        createECDH(curveName) {
+          ecdhCalled = true;
+          return nc.createECDH(curveName);
+        },
+      };
+      const provider = createNodeCrypto(guardedNc, noble);
+      const sk = provider.secp256k1.randomSecretKey();
+      const pk = provider.secp256k1.getPublicKey(sk);
+      expect(ecdhCalled).toBe(false);
+      expect(pk).toEqual(noble.secp256k1.getPublicKey(sk));
+    } finally {
+      if (prevDeno === undefined) delete g.Deno;
+      else g.Deno = prevDeno;
+    }
+  });
 });
 
 describe("Ed25519: native vs noble", () => {
@@ -423,6 +475,26 @@ describe.each(ecdsaCurves)("$name ECDSA (SHA3-256): native vs noble", ({ name, n
       expectSameBytes(`sig#${i}`, sig, curve(noble).signSha3(message, sk));
       expectSameBytes(`sig#${i} repeat`, curve(native).signSha3(message, sk), sig);
       expect(isCanonicalLowSSignature(sig, n, halfN)).toBe(true);
+    }
+  });
+
+  it("accepts valid boundary scalars (1, n - 1) and rejects invalid scalars (0, n, n + 1, max) consistently", () => {
+    const message = new TextEncoder().encode("scalar boundary test");
+    for (const validScalar of [1n, n - 1n]) {
+      const sk = bigIntToBytesBE32(validScalar);
+      expectSameBytes(`boundary pk ${validScalar}`, curve(native).getPublicKey(sk), curve(noble).getPublicKey(sk));
+      expectSameBytes(
+        `boundary sig ${validScalar}`,
+        curve(native).signSha3(message, sk),
+        curve(noble).signSha3(message, sk),
+      );
+    }
+    for (const invalidScalar of [0n, n, n + 1n, (1n << 256n) - 1n]) {
+      const sk = bigIntToBytesBE32(invalidScalar);
+      expect(() => curve(native).getPublicKey(sk)).toThrow();
+      expect(() => curve(noble).getPublicKey(sk)).toThrow();
+      expect(() => curve(native).signSha3(message, sk)).toThrow();
+      expect(() => curve(noble).signSha3(message, sk)).toThrow();
     }
   });
 

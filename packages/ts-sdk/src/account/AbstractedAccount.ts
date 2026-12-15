@@ -1,4 +1,4 @@
-import { nativeCrypto } from "../core/crypto/nativeCrypto.js";
+import { nativeSha3_256 } from "../core/crypto/nativeHash.js";
 import { AccountAddress } from "../core/index.js";
 import { Hex } from "../core/hex.js";
 import { AbstractPublicKey, AbstractSignature } from "../core/crypto/abstraction.js";
@@ -93,8 +93,12 @@ export class AbstractedAccount extends Account {
 
   signWithAuthenticator(message: HexInput): AccountAuthenticatorAbstraction {
     const messageBytes = Hex.fromHexInput(message).toUint8Array();
-    const digest = nativeCrypto.sha3_256(messageBytes);
-    return new AccountAuthenticatorAbstraction(this.authenticationFunction, digest, this.sign(digest).toUint8Array());
+    const digest = nativeSha3_256(messageBytes);
+    return new AccountAuthenticatorAbstraction(
+      this.authenticationFunction,
+      digest,
+      this.sign(digest.slice()).toUint8Array(),
+    );
   }
 
   signTransactionWithAuthenticator(transaction: AnyRawTransaction): AccountAuthenticatorAbstraction {

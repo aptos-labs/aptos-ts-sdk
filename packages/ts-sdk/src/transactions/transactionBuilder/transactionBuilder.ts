@@ -6,7 +6,7 @@
  * It holds different operations to generate a transaction payload, a raw transaction,
  * and a signed transaction that can be simulated, signed and submitted to chain.
  */
-import { nativeCrypto } from "../../core/crypto/nativeCrypto.js";
+import { nativeSha3_256Chunks } from "../../core/crypto/nativeHash.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { Serialized } from "../../bcs/index.js";
 import { MAX_U64_BIG_INT } from "../../bcs/consts.js";
@@ -951,7 +951,7 @@ export function generateSignedTransaction(args: InputSubmitTransactionData): Uin
  */
 export function hashValues(input: (Uint8Array | string)[]): Uint8Array {
   const chunks = input.map((item) => (typeof item === "string" ? TEXT_ENCODER.encode(item) : item));
-  return nativeCrypto.sha3_256Chunks(chunks);
+  return nativeSha3_256Chunks(chunks);
 }
 
 /**

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
-import { tryGetNodeCrypto } from "./nativeCrypto.js";
+import { tryGetNodeCrypto } from "./nativeHash.js";
 
 /**
  * SLH-DSA-SHA2-128s primitives used by `SlhDsaSha2128sPrivateKey` /

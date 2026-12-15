@@ -252,6 +252,25 @@ for (const entry of ["index.js", "core/crypto/index.js", "functions/account.js",
   );
 }
 
+// Hash-only consumers must not pull in elliptic curves or ciphers via the shared provider.
+console.log("\n--- Hash-only tree-shaking isolation ---");
+const nativeHashExternals = collectStaticExternals("core/crypto/nativeHash.js");
+check(
+  "core/crypto/nativeHash.js does not statically import @noble/curves",
+  ![...nativeHashExternals].some((s) => s === "@noble/curves" || s.startsWith("@noble/curves/")),
+  `reached: ${[...nativeHashExternals].join(", ")}`,
+);
+check(
+  "core/crypto/nativeHash.js does not statically import @noble/ciphers",
+  ![...nativeHashExternals].some((s) => s === "@noble/ciphers" || s.startsWith("@noble/ciphers/")),
+  `reached: ${[...nativeHashExternals].join(", ")}`,
+);
+check(
+  "core/crypto/nativeHash.js does not statically import node:* built-ins",
+  ![...nativeHashExternals].some((s) => s.startsWith("node:")),
+  `reached: ${[...nativeHashExternals].join(", ")}`,
+);
+
 const slhEntryUrl = pathToFileURL(join(distDir, "slh-dsa-sha2-128s.js")).href;
 const mainEntryUrl = pathToFileURL(join(distDir, "index.js")).href;
 try {

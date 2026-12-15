@@ -589,16 +589,14 @@ export class Secp256r1Signature extends Signature {
   constructor(hexInput: HexInput) {
     super();
 
-    const hex = Hex.fromHexInput(hexInput);
-    const signatureLength = hex.toUint8Array().length;
-    if (signatureLength !== Secp256r1Signature.LENGTH) {
-      throw new Error(`Signature length should be ${Secp256r1Signature.LENGTH}, received ${signatureLength}`);
+    const sigBytes = new Uint8Array(Hex.fromHexInput(hexInput).toUint8Array());
+    if (sigBytes.length !== Secp256r1Signature.LENGTH) {
+      throw new Error(`Signature length should be ${Secp256r1Signature.LENGTH}, received ${sigBytes.length}`);
     }
-    const sigBytes = hex.toUint8Array();
     if (!isValidEcdsaSignatureRange(sigBytes, SECP256R1_N)) {
       throw new Error("Invalid Secp256r1 signature: r or s out of range");
     }
-    this.data = hex;
+    this.data = new Hex(sigBytes);
   }
 
   /**

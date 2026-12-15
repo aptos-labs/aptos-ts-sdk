@@ -11,6 +11,9 @@ import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { sha3_256 } from "@noble/hashes/sha3.js";
 import { TEXT_ENCODER } from "../../utils/const.js";
+import { type NodeHashLike, toPlainUint8Array, tryGetNodeCrypto } from "./nativeHash.js";
+
+export { tryGetNodeCrypto };
 
 /** Order `n` of secp256k1. */
 export const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
@@ -218,11 +221,6 @@ interface NodeKeyObject {
   export(options: { format: string; type?: string }): Uint8Array;
 }
 
-interface NodeHashLike {
-  update(data: Uint8Array): NodeHashLike;
-  digest(): Uint8Array;
-}
-
 export interface NodeCryptoLike {
   createHash(algorithm: string): NodeHashLike;
   createHmac(algorithm: string, key: Uint8Array): NodeHashLike;
@@ -290,26 +288,29 @@ function concatBytes(a: Uint8Array, b: Uint8Array, c?: Uint8Array): Uint8Array {
   return out;
 }
 
-function toPlainUint8Array(buf: Uint8Array | ArrayBuffer): Uint8Array {
-  const view = buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf;
-  const copy = new Uint8Array(view.byteLength);
-  copy.set(view);
-  return copy;
+function importEd25519PrivateKey(nc: NodeCryptoLike, privateKey: Uint8Array): NodeKeyObject {
+  const der = concatBytes(ED25519_PKCS8_PREFIX, privateKey);
+  try {
+    return nc.createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+  } finally {
+    der.fill(0);
+  }
 }
 
-export function tryGetNodeCrypto(): NodeCryptoLike | undefined {
-  try {
-    const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
-    if (typeof proc?.getBuiltinModule === "function") {
-      const mod = proc.getBuiltinModule("node:crypto");
-      if (mod && typeof mod === "object") {
-        return mod as NodeCryptoLike;
-      }
-    }
-  } catch {
-    // Non-Node runtime (browser, React Native, edge worker without node:crypto).
-  }
-  return undefined;
+/**
+ * Deno < 2.9 (e.g. Deno 2.6.8 on Linux ARM64) panics in Rust during
+ * `createECDH("secp256k1")`, terminating the process before a JS `try/catch`
+ * can activate the noble fallback. Skip native secp256k1 probing on affected
+ * Deno versions so they fall back directly to `@noble/curves`.
+ */
+export function isSecp256k1NativeUnsafeRuntime(denoVersion?: string): boolean {
+  const version = denoVersion ?? (globalThis as { Deno?: { version?: { deno?: string } } }).Deno?.version?.deno;
+  if (typeof version !== "string") return false;
+  const match = /^(\d+)\.(\d+)/.exec(version);
+  if (!match) return true;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major < 2 || (major === 2 && minor < 9);
 }
 
 export function createNobleCrypto(): CryptoProvider {
@@ -600,18 +601,14 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       getPublicKey(privateKey) {
         ed25519Supported ??= probeEd25519(nc);
         if (!ed25519Supported) return fallback.ed25519.getPublicKey(privateKey);
-        const priv = getCachedPrivateKey(privateKey, () =>
-          nc.createPrivateKey({ key: concatBytes(ED25519_PKCS8_PREFIX, privateKey), format: "der", type: "pkcs8" }),
-        );
+        const priv = getCachedPrivateKey(privateKey, () => importEd25519PrivateKey(nc, privateKey));
         const spki = nc.createPublicKey(priv).export({ format: "der", type: "spki" });
         return toPlainUint8Array(spki.subarray(ED25519_SPKI_PREFIX.length));
       },
       sign(message, privateKey) {
         ed25519Supported ??= probeEd25519(nc);
         if (!ed25519Supported) return fallback.ed25519.sign(message, privateKey);
-        const priv = getCachedPrivateKey(privateKey, () =>
-          nc.createPrivateKey({ key: concatBytes(ED25519_PKCS8_PREFIX, privateKey), format: "der", type: "pkcs8" }),
-        );
+        const priv = getCachedPrivateKey(privateKey, () => importEd25519PrivateKey(nc, privateKey));
         return toPlainUint8Array(nc.sign(null, message, priv));
       },
       verify(signature, message, publicKey) {
@@ -638,13 +635,9 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       SECP256K1_SPKI_PREFIX,
       fallback.secp256k1,
       () => {
-        secp256k1Supported ??= probeEcdsaSha3(
-          nc,
-          "secp256k1",
-          SECP256K1_SEC1_PREFIX,
-          SECP256K1_SEC1_SUFFIX,
-          SECP256K1_SPKI_PREFIX,
-        );
+        secp256k1Supported ??=
+          !isSecp256k1NativeUnsafeRuntime() &&
+          probeEcdsaSha3(nc, "secp256k1", SECP256K1_SEC1_PREFIX, SECP256K1_SEC1_SUFFIX, SECP256K1_SPKI_PREFIX);
         return secp256k1Supported;
       },
     ),
@@ -656,7 +649,7 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
 }
 
 const nobleCrypto = createNobleCrypto();
-const nodeCryptoModule = tryGetNodeCrypto();
+const nodeCryptoModule = tryGetNodeCrypto<NodeCryptoLike>();
 
 /**
  * Active core cryptography provider: native `node:crypto` (with per-primitive

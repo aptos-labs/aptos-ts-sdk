@@ -14,7 +14,7 @@ import {
 } from "../../types/index.js";
 import { Hex } from "../hex.js";
 import { registerPublicKeyVariant, registerSignatureVariant } from "./anyKeyRegistry.js";
-import { nativeCrypto } from "./nativeCrypto.js";
+import { nativeRandomBytes } from "./nativeHash.js";
 import { slhDsaBackend } from "./slhDsaBackend.js";
 import { CKDPriv, deriveKey, HARDENED_OFFSET, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
@@ -318,7 +318,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    */
   static generate(): SlhDsaSha2128sPrivateKey {
     // Generate a random 48-byte three seeds (3 * 16 bytes: SK seed + PRF seed + PK seed)
-    const threeSeeds = nativeCrypto.randomBytes(SlhDsaSha2128sPrivateKey.LENGTH);
+    const threeSeeds = nativeRandomBytes(SlhDsaSha2128sPrivateKey.LENGTH);
     const privateKey = new SlhDsaSha2128sPrivateKey(threeSeeds, false);
     return privateKey;
   }

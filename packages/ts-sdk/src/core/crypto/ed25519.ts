@@ -434,7 +434,10 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    *
    * To minimize the size of the unreachable-copy set, avoid calling
    * `toString()` / `toHexString()` on private keys at all in long-lived
-   * processes — the byte form is what gets cleared.
+   * processes — the byte form is what gets cleared. On runtimes using native
+   * `node:crypto`, this also evicts the cached native `KeyObject` handle so it
+   * becomes eligible for garbage collection; native OpenSSL/BoringSSL key
+   * allocations cannot be deterministically zeroed from JavaScript.
    *
    * @group Implementation
    * @category Serialization

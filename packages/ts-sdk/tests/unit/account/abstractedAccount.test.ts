@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { AbstractedAccount } from "../../../src/account/AbstractedAccount.js";
+import { DerivableAbstractedAccount } from "../../../src/account/DerivableAbstractedAccount.js";
 import { Ed25519Account } from "../../../src/account/Ed25519Account.js";
 import { AccountAddress } from "../../../src/core/index.js";
 import { AbstractSignature } from "../../../src/core/crypto/abstraction.js";
@@ -84,5 +85,40 @@ describe("account/AbstractedAccount", () => {
     expect(authenticator.signingMessageDigest.toString()).toMatch(/^0x[0-9a-f]+$/);
     expect(authenticator.abstractionSignature).toBeInstanceOf(Uint8Array);
     expect(authenticator.abstractionSignature.length).toBeGreaterThan(0);
+  });
+
+  it("preserves the authenticator digest when the signer mutates its input buffer", () => {
+    const message = new Uint8Array([1, 2, 3, 4]);
+    let seenDigestHex = "";
+    const abstracted = new AbstractedAccount({
+      accountAddress: AccountAddress.ONE,
+      authenticationFunction: AUTH_FN,
+      signer: (digest) => {
+        if (!(digest instanceof Uint8Array)) throw new Error("expected Uint8Array digest");
+        seenDigestHex = Buffer.from(digest).toString("hex");
+        digest.fill(0);
+        return new Uint8Array([0xaa]);
+      },
+    });
+
+    const auth = abstracted.signWithAuthenticator(message);
+    expect(auth.signingMessageDigest.toStringWithoutPrefix()).toBe(seenDigestHex);
+    expect(auth.signingMessageDigest.toUint8Array().some((b) => b !== 0)).toBe(true);
+
+    let daaSeenDigestHex = "";
+    const daa = new DerivableAbstractedAccount({
+      authenticationFunction: AUTH_FN,
+      abstractPublicKey: new Uint8Array([7, 8, 9]),
+      signer: (digest) => {
+        if (!(digest instanceof Uint8Array)) throw new Error("expected Uint8Array digest");
+        daaSeenDigestHex = Buffer.from(digest).toString("hex");
+        digest.fill(0);
+        return new Uint8Array([0xbb]);
+      },
+    });
+
+    const daaAuth = daa.signWithAuthenticator(message);
+    expect(daaAuth.signingMessageDigest.toStringWithoutPrefix()).toBe(daaSeenDigestHex);
+    expect(daaAuth.signingMessageDigest.toUint8Array().some((b) => b !== 0)).toBe(true);
   });
 });
