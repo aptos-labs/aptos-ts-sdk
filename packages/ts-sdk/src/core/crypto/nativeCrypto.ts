@@ -75,6 +75,106 @@ function randomScalarInRange(n: bigint, randomBytes: (length: number) => Uint8Ar
   }
 }
 
+// ---------------------------------------------------------------------------
+// Strict Ed25519 verification (matches ed25519-dalek `verify_strict`, which is
+// what Aptos validators use). Applied identically by every provider so that
+// `verifySignature` returns the same answer on Node.js, Bun, Deno, browsers
+// and React Native:
+//   - `S` must be canonical (`S < L`),
+//   - `A` and `R` must be canonical point encodings (`y < p`, and no `x = 0`
+//     point with the sign bit set),
+//   - `A` and `R` must not be small-order points,
+//   - the cofactorless equation `[S]B = R + [k]A` must hold.
+// ---------------------------------------------------------------------------
+
+/** Order `L` of the Ed25519 prime-order subgroup. */
+const ED25519_L = 0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3edn;
+
+/**
+ * Canonical encodings of the eight small-order points of edwards25519 (the
+ * curve's torsion subgroup). Once non-canonical encodings are rejected, these
+ * are the only encodings of small-order points.
+ */
+export const ED25519_SMALL_ORDER_ENCODINGS: readonly string[] = [
+  "0100000000000000000000000000000000000000000000000000000000000000", // identity (order 1)
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", // order 2
+  "0000000000000000000000000000000000000000000000000000000000000000", // order 4
+  "0000000000000000000000000000000000000000000000000000000000000080", // order 4
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a", // order 8
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa", // order 8
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05", // order 8
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85", // order 8
+];
+
+const ED25519_SMALL_ORDER_SET = new Set(ED25519_SMALL_ORDER_ENCODINGS);
+
+function toHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 1) out += bytes[i].toString(16).padStart(2, "0");
+  return out;
+}
+
+function bytesToBigIntLE(bytes: Uint8Array): bigint {
+  let result = 0n;
+  for (let i = bytes.length - 1; i >= 0; i -= 1) {
+    result = (result << 8n) | BigInt(bytes[i]);
+  }
+  return result;
+}
+
+/**
+ * Returns `true` if `encoding` is the canonical encoding of an Ed25519 point
+ * that is not of small order. Does not check that the point is on the curve
+ * (verification fails for off-curve points anyway).
+ */
+export function isStrictEd25519PointEncoding(encoding: Uint8Array): boolean {
+  if (encoding.length !== 32) return false;
+  // y must be < p = 2^255 - 19, i.e. not in [p, 2^255).
+  const last = encoding[31] & 0x7f;
+  let yIsAtLeastP = last === 0x7f && encoding[0] >= 0xed;
+  for (let i = 1; yIsAtLeastP && i < 31; i += 1) {
+    if (encoding[i] !== 0xff) yIsAtLeastP = false;
+  }
+  if (yIsAtLeastP) return false;
+  // x = 0 only for y = 1 and y = p - 1; with the sign bit set those are non-canonical.
+  if ((encoding[31] & 0x80) !== 0) {
+    const y = bytesToBigIntLE(encoding.subarray(0, 32)) & ((1n << 255n) - 1n);
+    if (y === 1n || y === (1n << 255n) - 20n) return false;
+  }
+  return !ED25519_SMALL_ORDER_SET.has(toHex(encoding));
+}
+
+/**
+ * Structural (encoding-level) checks shared by every Ed25519 provider before
+ * the curve equation is evaluated. See the block comment above.
+ */
+export function passesStrictEd25519Checks(signature: Uint8Array, publicKey: Uint8Array): boolean {
+  if (signature.length !== 64 || publicKey.length !== 32) return false;
+  if (bytesToBigIntLE(signature.subarray(32, 64)) >= ED25519_L) return false;
+  return isStrictEd25519PointEncoding(publicKey) && isStrictEd25519PointEncoding(signature.subarray(0, 32));
+}
+
+/**
+ * Cofactorless Ed25519 verification with `@noble/curves` (noble's own
+ * `ed25519.verify` always uses the cofactored equation, which accepts
+ * mixed-order `R` / `A` that OpenSSL and the Aptos node reject).
+ */
+function verifyEd25519Noble(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+  if (!passesStrictEd25519Checks(signature, publicKey)) return false;
+  try {
+    const { Point } = ed25519;
+    const rBytes = signature.subarray(0, 32);
+    const A = Point.fromBytes(publicKey, false);
+    const R = Point.fromBytes(rBytes, false);
+    const S = bytesToBigIntLE(signature.subarray(32, 64));
+    const k = bytesToBigIntLE(sha512(concatBytes(rBytes, publicKey, message))) % ED25519_L;
+    // [S]B - [k]A == R  (exact point equality, no cofactor clearing)
+    return Point.BASE.multiplyUnsafe(S).subtract(A.multiplyUnsafe(k)).equals(R);
+  } catch {
+    return false;
+  }
+}
+
 export interface Ed25519Provider {
   randomSecretKey(): Uint8Array;
   getPublicKey(privateKey: Uint8Array): Uint8Array;
@@ -232,7 +332,7 @@ export function createNobleCrypto(): CryptoProvider {
       randomSecretKey: () => ed25519.utils.randomSecretKey(),
       getPublicKey: (privateKey) => ed25519.getPublicKey(privateKey),
       sign: (message, privateKey) => ed25519.sign(message, privateKey),
-      verify: (signature, message, publicKey) => ed25519.verify(signature, message, publicKey),
+      verify: verifyEd25519Noble,
     },
     secp256k1: {
       randomSecretKey: () => secp256k1.utils.randomSecretKey(),
@@ -448,6 +548,8 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       verify(signature, message, publicKey) {
         ed25519Supported ??= probeEd25519(nc);
         if (!ed25519Supported) return fallback.ed25519.verify(signature, message, publicKey);
+        // OpenSSL is cofactorless and rejects S >= L, but accepts small-order A / R.
+        if (!passesStrictEd25519Checks(signature, publicKey)) return false;
         try {
           const pub = nc.createPublicKey({
             key: concatBytes(ED25519_SPKI_PREFIX, publicKey),
