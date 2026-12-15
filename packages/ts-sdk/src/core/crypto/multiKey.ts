@@ -6,6 +6,7 @@ import { AccountPublicKey, PublicKey } from "./publicKey.js";
 import { Signature } from "./signature.js";
 import { AnyPublicKey, AnySignature } from "./singleKey.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
+import { isUint8Array } from "../../utils/typedArray.js";
 
 /**
  * Counts the number of set bits (1s) in a byte.
@@ -443,7 +444,7 @@ export class MultiKeySignature extends Signature {
       signature instanceof AnySignature ? signature : new AnySignature(signature),
     );
 
-    if (!(bitmap instanceof Uint8Array)) {
+    if (!isUint8Array(bitmap)) {
       this.bitmap = MultiKeySignature.createBitmap({ bits: bitmap });
     } else if (bitmap.length === 0 || bitmap.length > MultiKeySignature.BITMAP_LEN) {
       // aptos-core encodes the bitmap as a `BitVec` of ceil(num_public_keys / 8) bytes, so anything from

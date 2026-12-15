@@ -97,6 +97,7 @@ import {
   TypeTagVector,
 } from "../transactions/index.js";
 import { accountPublicKeyToBaseAccountPublicKey, accountPublicKeyToSigningScheme } from "../core/crypto/utils.js";
+import { isUint8Array } from "../utils/typedArray.js";
 
 /**
  * Retrieves account information for a specified account address.
@@ -823,7 +824,7 @@ export async function getBalance(args: {
     path: `accounts/${accountAddress}/balance/${asset}`,
     params: {
       accountAddress: accountAddress.toString(),
-      asset: asset instanceof Uint8Array ? AccountAddress.from(asset).toString() : asset.toString(),
+      asset: isUint8Array(asset) ? AccountAddress.from(asset).toString() : asset.toString(),
     },
   });
 

@@ -80,6 +80,7 @@ import { warnIfDevelopment } from "../../utils/helpers.js";
 import { memoizeAsync } from "../../utils/memoize.js";
 import { MoveEnumArgument, MoveStructArgument, StructEnumArgumentParser } from "./structEnumParser.js";
 import { TEXT_ENCODER } from "../../utils/index.js";
+import { isUint8Array } from "../../utils/typedArray.js";
 
 /**
  * Convert type arguments to only type tags, allowing for string representations of type tags.
@@ -648,7 +649,7 @@ function parseArgSync(
       return AccountAddress.fromString(arg);
     }
     // Support for Uint8Array coming from external sources
-    if (arg && typeof arg === "object" && "data" in arg && arg.data instanceof Uint8Array) {
+    if (arg && typeof arg === "object" && "data" in arg && isUint8Array(arg.data)) {
       return new AccountAddress(arg.data);
     }
     throwTypeMismatch("string | AccountAddress", position);
@@ -756,7 +757,7 @@ function parseArgSync(
       if (isString(arg)) {
         return MoveVector.U8(TEXT_ENCODER.encode(arg));
       }
-      if (arg instanceof Uint8Array) {
+      if (isUint8Array(arg)) {
         return MoveVector.U8(arg);
       }
       if (arg instanceof ArrayBuffer) {
@@ -794,14 +795,14 @@ function parseArgSync(
         return AccountAddress.fromString(arg);
       }
       // Support for Uint8Array coming from external sources
-      if (arg && typeof arg === "object" && "data" in arg && arg.data instanceof Uint8Array) {
+      if (arg && typeof arg === "object" && "data" in arg && isUint8Array(arg.data)) {
         return new AccountAddress(arg.data);
       }
       throwTypeMismatch("string | AccountAddress", position);
     }
     // Handle known enum types from Aptos framework
     if (param.isDelegationKey() || param.isRateLimiter()) {
-      if (arg instanceof Uint8Array) {
+      if (isUint8Array(arg)) {
         return new FixedBytes(arg);
       }
       throwTypeMismatch("Uint8Array", position);
@@ -867,7 +868,7 @@ function parseArgSync(
     if (
       typeof arg === "object" &&
       arg !== null &&
-      !(arg instanceof Uint8Array) &&
+      !isUint8Array(arg) &&
       !(arg instanceof ArrayBuffer) &&
       !Array.isArray(arg)
     ) {
@@ -881,11 +882,11 @@ function parseArgSync(
 
     // We are assuming that fieldless structs are enums
     const structDefinition = moduleAbi?.structs.find((s) => s.name === param.value.name.identifier);
-    if (structDefinition?.fields.length === 0 && arg instanceof Uint8Array) {
+    if (structDefinition?.fields.length === 0 && isUint8Array(arg)) {
       return new FixedBytes(arg);
     }
 
-    if (arg instanceof Uint8Array && options?.allowUnknownStructs) {
+    if (isUint8Array(arg) && options?.allowUnknownStructs) {
       warnIfDevelopment(
         `[Aptos SDK] Unsupported struct input type for argument ${position}. Continuing since 'allowUnknownStructs' is enabled.`,
       );
@@ -948,7 +949,7 @@ async function parseArgAsync(
     // Support for Uint8Array coming from external sources
     // Usually, dapps will be getting the account address as a Uint8Array from the wallet (following
     // the wallet standard).
-    if (arg && typeof arg === "object" && "data" in arg && arg.data instanceof Uint8Array) {
+    if (arg && typeof arg === "object" && "data" in arg && isUint8Array(arg.data)) {
       return new AccountAddress(arg.data);
     }
     throwTypeMismatch("string | AccountAddress", position);
@@ -1059,7 +1060,7 @@ async function parseArgAsync(
       if (isString(arg)) {
         return MoveVector.U8(TEXT_ENCODER.encode(arg));
       }
-      if (arg instanceof Uint8Array) {
+      if (isUint8Array(arg)) {
         return MoveVector.U8(arg);
       }
       if (arg instanceof ArrayBuffer) {
@@ -1118,14 +1119,14 @@ async function parseArgAsync(
         return AccountAddress.fromString(arg);
       }
       // Support for Uint8Array coming from external sources
-      if (arg && typeof arg === "object" && "data" in arg && arg.data instanceof Uint8Array) {
+      if (arg && typeof arg === "object" && "data" in arg && isUint8Array(arg.data)) {
         return new AccountAddress(arg.data);
       }
       throwTypeMismatch("string | AccountAddress", position);
     }
     // Handle known enum types from Aptos framework
     if (param.isDelegationKey() || param.isRateLimiter()) {
-      if (arg instanceof Uint8Array) {
+      if (isUint8Array(arg)) {
         return new FixedBytes(arg);
       }
       throwTypeMismatch("Uint8Array", position);
@@ -1199,7 +1200,7 @@ async function parseArgAsync(
     if (
       typeof arg === "object" &&
       arg !== null &&
-      !(arg instanceof Uint8Array) &&
+      !isUint8Array(arg) &&
       !(arg instanceof ArrayBuffer) &&
       !Array.isArray(arg)
     ) {
@@ -1263,11 +1264,11 @@ async function parseArgAsync(
     // We are assuming that fieldless structs are enums, and therefore we cannot typecheck any further due
     // to limited information from the ABI. This does not work for structs on other modules.
     const structDefinition = moduleAbi?.structs.find((s) => s.name === param.value.name.identifier);
-    if (structDefinition?.fields.length === 0 && arg instanceof Uint8Array) {
+    if (structDefinition?.fields.length === 0 && isUint8Array(arg)) {
       return new FixedBytes(arg);
     }
 
-    if (arg instanceof Uint8Array && options?.allowUnknownStructs) {
+    if (isUint8Array(arg) && options?.allowUnknownStructs) {
       warnIfDevelopment(
         `[Aptos SDK] Unsupported struct input type for argument ${position}. Continuing since 'allowUnknownStructs' is enabled.`,
       );
