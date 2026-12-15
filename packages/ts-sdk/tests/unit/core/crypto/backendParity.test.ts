@@ -29,6 +29,7 @@ import {
   createNodeCrypto,
   type CryptoProvider,
   ED25519_SMALL_ORDER_ENCODINGS,
+  GENERATOR_UNCOMPRESSED_HEX,
   type EcdsaCurveProvider,
   isCanonicalLowSSignature,
   isSecp256k1NativeUnsafeRuntime,
@@ -454,6 +455,41 @@ const ecdsaCurves = [
 
 describe.each(ecdsaCurves)("$name ECDSA (SHA3-256): native vs noble", ({ name, n, halfN, lib }) => {
   const curve = (p: CryptoProvider) => p[name];
+
+  it("uses the correct generator point in the convertKey capability probe", () => {
+    const hex = GENERATOR_UNCOMPRESSED_HEX[name === "secp256k1" ? "secp256k1" : "prime256v1"];
+    expect(hex).toBe(Buffer.from(lib.Point.BASE.toBytes(false)).toString("hex"));
+  });
+
+  it.each([
+    [
+      "throws 'not implemented'",
+      () => {
+        throw new Error("ECDH.convertKey is not implemented");
+      },
+    ],
+    ["is missing", undefined],
+    ["returns the wrong point", () => new Uint8Array(65)],
+  ] as const)("falls back to noble decompression when ECDH.convertKey %s", (_label, convertKey) => {
+    const shim: NodeCryptoLike = { ...nc, ECDH: convertKey ? { convertKey } : undefined } as unknown as NodeCryptoLike;
+    let fallbackCalls = 0;
+    const provider = createNodeCrypto(shim, {
+      ...noble,
+      [name]: {
+        ...noble[name],
+        decompressPublicKey: (compressed: Uint8Array) => {
+          fallbackCalls += 1;
+          return noble[name].decompressPublicKey(compressed);
+        },
+      },
+    });
+    const pk = curve(native).getPublicKey(curve(native).randomSecretKey());
+    const compressed = lib.Point.fromBytes(pk).toBytes(true);
+    expectSameBytes("decompress via fallback", curve(provider).decompressPublicKey(compressed), pk);
+    expect(fallbackCalls).toBe(1);
+    // Verification and key derivation still go native.
+    expect(curve(provider).getPublicKey(curve(native).randomSecretKey())).toHaveLength(65);
+  });
 
   it("derives identical uncompressed public keys and decompresses both parities identically", () => {
     for (let i = 0; i < 50; i += 1) {

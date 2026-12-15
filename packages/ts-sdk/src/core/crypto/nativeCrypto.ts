@@ -476,6 +476,42 @@ function probeEcdsaSha3(
   }
 }
 
+/** Uncompressed generator points `0x04 || X || Y` (SEC 2 / FIPS 186-5). */
+export const GENERATOR_UNCOMPRESSED_HEX = {
+  secp256k1:
+    "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798" +
+    "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+  prime256v1:
+    "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296" +
+    "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+} as const;
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+/**
+ * Probes `ECDH.convertKey` by actually decompressing the curve's generator `G`
+ * and comparing with the known uncompressed point, so shims that expose
+ * `convertKey` but throw "not implemented" (or return the wrong point) fall
+ * back to noble instead of failing at use.
+ */
+function probeConvertKey(nc: NodeCryptoLike, curveName: "secp256k1" | "prime256v1"): boolean {
+  try {
+    if (typeof nc.ECDH?.convertKey !== "function") return false;
+    const uncompressed = hexToBytes(GENERATOR_UNCOMPRESSED_HEX[curveName]);
+    const compressed = new Uint8Array(33);
+    compressed[0] = (uncompressed[64] & 1) === 0 ? 0x02 : 0x03;
+    compressed.set(uncompressed.subarray(1, 33), 1);
+    const actual = nc.ECDH.convertKey(compressed, curveName, undefined, undefined, "uncompressed");
+    return actual.length === 65 && actual.every((byte, i) => byte === uncompressed[i]);
+  } catch {
+    return false;
+  }
+}
+
 export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): CryptoProvider {
   let sha3Supported: boolean | undefined;
   let sha256Supported: boolean | undefined;
@@ -514,6 +550,7 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
     fallbackCurve: EcdsaCurveProvider,
     isSupported: () => boolean,
   ): EcdsaCurveProvider {
+    let convertKeySupported: boolean | undefined;
     return {
       randomSecretKey: () => randomScalarInRange(curveN, randomBytes),
       getPublicKey(privateKey) {
@@ -523,9 +560,10 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         return toPlainUint8Array(ecdh.getPublicKey());
       },
       decompressPublicKey(compressed) {
-        if (!isSupported() || typeof nc.ECDH?.convertKey !== "function") {
-          return fallbackCurve.decompressPublicKey(compressed);
-        }
+        // isSupported() first: it gates runtimes where touching native ECDH is unsafe (Deno < 2.9).
+        if (!isSupported()) return fallbackCurve.decompressPublicKey(compressed);
+        convertKeySupported ??= probeConvertKey(nc, curveName);
+        if (!convertKeySupported) return fallbackCurve.decompressPublicKey(compressed);
         return toPlainUint8Array(nc.ECDH.convertKey(compressed, curveName, undefined, undefined, "uncompressed"));
       },
       // Signing stays on @noble/curves: node:crypto ECDSA always uses a random
