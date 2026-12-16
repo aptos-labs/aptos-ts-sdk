@@ -42,4 +42,17 @@ describe("conversion", () => {
     const result = convertAmountFromOnChainToHumanReadable(value, decimals);
     expect(result).toBe(500.598);
   });
+
+  test("it converts decimal fractions exactly instead of using float multiplication", () => {
+    // 0.29 * 10 ** 8 === 28999999.999999996 and 1.1 * 10 ** 8 === 110000000.00000001
+    expect(convertAmountFromHumanReadableToOnChain(0.29, 8)).toBe(29000000);
+    expect(convertAmountFromHumanReadableToOnChain(1.1, 8)).toBe(110000000);
+    expect(convertAmountFromHumanReadableToOnChain(0.07, 2)).toBe(7);
+    expect(convertAmountFromHumanReadableToOnChain(-0.29, 8)).toBe(-29000000);
+    // Values whose shortest representation uses exponent notation
+    expect(convertAmountFromHumanReadableToOnChain(1e-7, 8)).toBe(10);
+    expect(convertAmountFromHumanReadableToOnChain(1.5e21, 2)).toBe(1.5e23);
+    // More fractional digits than `decimals` are kept (not rounded), as before
+    expect(convertAmountFromHumanReadableToOnChain(0.123456789, 8)).toBe(12345678.9);
+  });
 });

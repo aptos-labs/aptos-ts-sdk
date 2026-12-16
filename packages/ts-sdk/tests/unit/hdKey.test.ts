@@ -301,4 +301,31 @@ describe("Hierarchical Deterministic Key (hdkey)", () => {
       }
     });
   });
+  describe("derivation path index range", () => {
+    it("rejects hardened path segments outside [0, 2^31)", () => {
+      expect(isValidHardenedPath("m/44'/637'/2147483647'/0'/0'")).toBe(true);
+      expect(isValidHardenedPath("m/44'/637'/2147483648'/0'/0'")).toBe(false);
+      expect(isValidHardenedPath("m/44'/637'/4294967296'/0'/0'")).toBe(false);
+      expect(isValidHardenedPath("m/44'/637'/0'/0'/99999999999999999999'")).toBe(false);
+    });
+
+    it("rejects BIP-44 path segments outside [0, 2^31)", () => {
+      expect(isValidBIP44Path("m/44'/637'/0'/0/2147483647")).toBe(true);
+      expect(isValidBIP44Path("m/44'/637'/0'/0/2147483648")).toBe(false);
+      expect(isValidBIP44Path("m/44'/637'/0'/0/4294967296")).toBe(false);
+    });
+
+    it("does not let Ed25519 indices wrap around to another account's key", () => {
+      expect(() => Ed25519PrivateKey.fromDerivationPath("m/44'/637'/4294967296'/0'/0'", wallet.mnemonic)).toThrow(
+        "Invalid derivation path",
+      );
+      expect(() => Ed25519PrivateKey.fromDerivationPath("m/44'/637'/2147483648'/0'/0'", wallet.mnemonic)).toThrow(
+        "Invalid derivation path",
+      );
+      // The largest valid index still derives
+      expect(Ed25519PrivateKey.fromDerivationPath("m/44'/637'/2147483647'/0'/0'", wallet.mnemonic)).toBeInstanceOf(
+        Ed25519PrivateKey,
+      );
+    });
+  });
 });

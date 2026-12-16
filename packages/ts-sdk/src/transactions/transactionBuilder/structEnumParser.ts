@@ -63,6 +63,7 @@ import {
 } from "../../bcs/serializable/movePrimitives.js";
 import { MoveString, MoveOption } from "../../bcs/serializable/moveStructs.js";
 import { isError } from "../../utils/typeChecks.js";
+import { parseIntegerString } from "./helpers.js";
 
 /**
  * Maximum nesting depth for structs, enums, and vectors.
@@ -817,11 +818,15 @@ export class StructEnumArgumentParser {
       return value;
     }
     if (typeof value === "string") {
-      const parsed = parseInt(value, 10);
-      if (Number.isNaN(parsed)) {
+      const parsed = parseIntegerString(value);
+      if (parsed === undefined) {
         throw new Error(`Invalid ${typeName} value: ${value}`);
       }
-      return parsed;
+      // Only used for types of 32 bits or fewer: reject values that would round or become `Infinity`.
+      if (parsed > BigInt(Number.MAX_SAFE_INTEGER) || parsed < BigInt(Number.MIN_SAFE_INTEGER)) {
+        throw new Error(`Invalid ${typeName} value: ${value} is out of range`);
+      }
+      return Number(parsed);
     }
     throw new Error(`Expected number or string for ${typeName}, got ${typeof value}`);
   }
@@ -837,12 +842,11 @@ export class StructEnumArgumentParser {
       return BigInt(value);
     }
     if (typeof value === "string") {
-      try {
-        return BigInt(value);
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      } catch (_e) {
+      const parsed = parseIntegerString(value);
+      if (parsed === undefined) {
         throw new Error(`Invalid ${typeName} value: ${value}`);
       }
+      return parsed;
     }
     throw new Error(`Expected number, bigint, or string for ${typeName}, got ${typeof value}`);
   }

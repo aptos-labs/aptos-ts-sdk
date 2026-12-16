@@ -34,7 +34,7 @@ export class MultiEd25519PublicKey extends AbstractMultiKey {
    * @group Implementation
    * @category Serialization
    */
-  static readonly MIN_KEYS = 2;
+  static readonly MIN_KEYS = 1;
 
   /**
    * Minimum threshold for the number of valid signatures required
@@ -106,8 +106,9 @@ export class MultiEd25519PublicKey extends AbstractMultiKey {
    * @param args - The arguments for verifying the signature.
    * @param args.message - The message that was signed.
    * @param args.signature - The multi-signature containing multiple signatures and a bitmap indicating which signatures are valid.
-   * @returns True if the signature is valid; otherwise, false.
-   * @throws Error if the bitmap and signatures length mismatch or if there are not enough valid signatures.
+   * @returns True if the signature is valid; otherwise, false. Malformed signatures (a bitmap bit
+   * beyond the last public key, a bitmap that does not match the number of signatures, or fewer
+   * signatures than the threshold) are rejected with `false`, as aptos-core does.
    * @group Implementation
    * @category Serialization
    */
@@ -128,12 +129,18 @@ export class MultiEd25519PublicKey extends AbstractMultiKey {
       }
     }
 
-    if (indices.length !== signature.signatures.length) {
-      throw new Error("Bitmap and signatures length mismatch");
+    // Same checks, in the same order, as aptos-core's `MultiEd25519Signature::verify_arbitrary_msg`
+    // (`crates/aptos-crypto/src/multi_ed25519.rs`).
+    if (indices.length === 0 || indices[indices.length - 1] >= this.publicKeys.length) {
+      return false;
     }
 
     if (indices.length < this.threshold) {
-      throw new Error("Not enough signatures");
+      return false;
+    }
+
+    if (indices.length !== signature.signatures.length) {
+      return false;
     }
 
     for (let i = 0; i < indices.length; i += 1) {

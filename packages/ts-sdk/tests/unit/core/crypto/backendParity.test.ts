@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { p256 } from "@noble/curves/nist.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
 import {
   bigIntToBytesBE32,
@@ -65,6 +66,7 @@ function strictFallback(): CryptoProvider {
     decompressPublicKey: () => forbidden(`${name}.decompressPublicKey`),
     signSha3: (message, privateKey) => noble[name].signSha3(message, privateKey),
     verifySha3: () => forbidden(`${name}.verifySha3`),
+    verifySha256: () => forbidden(`${name}.verifySha256`),
   });
   return {
     name: "strict-fallback",
@@ -575,6 +577,38 @@ describe.each(ecdsaCurves)("$name ECDSA (SHA3-256): native vs noble", ({ name, n
         label: `signature bit flip @${i}`,
         expected: false,
         run: (p) => curve(p).verifySha3(flipBit(sig, i), msg, pk),
+      });
+    }
+    expectVerifyParity(cases);
+  });
+
+  it("agrees on verifySha256 (WebAuthn digest) for valid, malformed, and malicious signatures", () => {
+    const sk = curve(native).randomSecretKey();
+    const pk = curve(native).getPublicKey(sk);
+    const otherPk = curve(native).getPublicKey(curve(native).randomSecretKey());
+    const msg = rand(80);
+    const sig = lib.sign(sha256(msg), sk, { prehash: false, lowS: true });
+    const r = sig.subarray(0, 32);
+    const s = bytesToBigIntBE(sig.subarray(32));
+    const highS = concat(r, bigIntToBytesBE32(n - s));
+    const cases: VerifyCase[] = [
+      { label: "valid", expected: true, run: (p) => curve(p).verifySha256(sig, msg, pk) },
+      { label: "SHA3 verify of SHA-256 sig", expected: false, run: (p) => curve(p).verifySha3(sig, msg, pk) },
+      { label: "wrong message", expected: false, run: (p) => curve(p).verifySha256(sig, flipBit(msg, 3), pk) },
+      { label: "wrong public key", expected: false, run: (p) => curve(p).verifySha256(sig, msg, otherPk) },
+      { label: "high-S (malleated)", expected: false, run: (p) => curve(p).verifySha256(highS, msg, pk) },
+      { label: "short signature", expected: false, run: (p) => curve(p).verifySha256(sig.subarray(0, 63), msg, pk) },
+      {
+        label: "s = 0",
+        expected: false,
+        run: (p) => curve(p).verifySha256(concat(r, new Uint8Array(32)), msg, pk),
+      },
+    ];
+    for (const i of [0, 31, 32, 63]) {
+      cases.push({
+        label: `signature bit flip @${i}`,
+        expected: false,
+        run: (p) => curve(p).verifySha256(flipBit(sig, i), msg, pk),
       });
     }
     expectVerifyParity(cases);

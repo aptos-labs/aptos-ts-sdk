@@ -22,8 +22,14 @@ export const SECP256K1_HALF_N = SECP256K1_N >> 1n;
 
 /** Order `n` of secp256r1 (NIST P-256 / prime256v1). */
 export const SECP256R1_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-/** `floor(n / 2)` of secp256r1 — upper bound for canonical low-S signatures. */
+/** `floor(n / 2)` of secp256r1. */
 export const SECP256R1_HALF_N = SECP256R1_N >> 1n;
+/**
+ * Largest canonical low-S value for secp256r1. aptos-core rejects `s >= floor(n / 2)`
+ * (`check_s_lt_order_half` in `aptos-crypto/src/secp256r1_ecdsa/secp256r1_ecdsa_sigs.rs`),
+ * so the bound is one below `SECP256R1_HALF_N`.
+ */
+export const SECP256R1_MAX_LOW_S = SECP256R1_HALF_N - 1n;
 
 export function bytesToBigIntBE(bytes: Uint8Array): bigint {
   let result = 0n;
@@ -50,11 +56,11 @@ export function isValidEcdsaSignatureRange(signature: Uint8Array, n: bigint): bo
   return r >= 1n && r < n && s >= 1n && s < n;
 }
 
-export function isCanonicalLowSSignature(signature: Uint8Array, n: bigint, halfN: bigint): boolean {
+export function isCanonicalLowSSignature(signature: Uint8Array, n: bigint, maxLowS: bigint): boolean {
   if (signature.length !== 64) return false;
   const r = bytesToBigIntBE(signature.subarray(0, 32));
   const s = bytesToBigIntBE(signature.subarray(32, 64));
-  return r >= 1n && r < n && s >= 1n && s <= halfN;
+  return r >= 1n && r < n && s >= 1n && s <= maxLowS;
 }
 
 function randomScalarInRange(n: bigint, randomBytes: (length: number) => Uint8Array): Uint8Array {
@@ -170,8 +176,8 @@ function verifyEd25519Noble(signature: Uint8Array, message: Uint8Array, publicKe
  * a 64-byte canonical low-S `r || s` signature and a 65-byte uncompressed
  * (`0x04 || X || Y`) public key. Anything else verifies as `false`.
  */
-function isWellFormedEcdsaInput(signature: Uint8Array, publicKey: Uint8Array, n: bigint, halfN: bigint): boolean {
-  return publicKey.length === 65 && publicKey[0] === 0x04 && isCanonicalLowSSignature(signature, n, halfN);
+function isWellFormedEcdsaInput(signature: Uint8Array, publicKey: Uint8Array, n: bigint, maxLowS: bigint): boolean {
+  return publicKey.length === 65 && publicKey[0] === 0x04 && isCanonicalLowSSignature(signature, n, maxLowS);
 }
 
 /** Runs a noble verification, mapping thrown errors (invalid points etc.) to `false`. */
@@ -196,6 +202,8 @@ export interface EcdsaCurveProvider {
   decompressPublicKey(compressed: Uint8Array): Uint8Array;
   signSha3(message: Uint8Array, privateKey: Uint8Array): Uint8Array;
   verifySha3(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
+  /** ECDSA verification over SHA-256 of `message` (used by WebAuthn assertions). Same low-S rules as `verifySha3`. */
+  verifySha256(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean;
 }
 
 export interface CryptoProvider {
@@ -349,6 +357,9 @@ export function createNobleCrypto(): CryptoProvider {
       verifySha3: (signature, message, publicKey) =>
         isWellFormedEcdsaInput(signature, publicKey, SECP256K1_N, SECP256K1_HALF_N) &&
         nobleVerifies(() => secp256k1.verify(signature, sha3_256(message), publicKey, { lowS: true, prehash: false })),
+      verifySha256: (signature, message, publicKey) =>
+        isWellFormedEcdsaInput(signature, publicKey, SECP256K1_N, SECP256K1_HALF_N) &&
+        nobleVerifies(() => secp256k1.verify(signature, sha256(message), publicKey, { lowS: true, prehash: false })),
     },
     secp256r1: {
       randomSecretKey: () => p256.utils.randomSecretKey(),
@@ -356,8 +367,11 @@ export function createNobleCrypto(): CryptoProvider {
       decompressPublicKey: (compressed) => p256.Point.fromBytes(compressed).toBytes(false),
       signSha3: (message, privateKey) => p256.sign(sha3_256(message), privateKey, { prehash: false }),
       verifySha3: (signature, message, publicKey) =>
-        isWellFormedEcdsaInput(signature, publicKey, SECP256R1_N, SECP256R1_HALF_N) &&
+        isWellFormedEcdsaInput(signature, publicKey, SECP256R1_N, SECP256R1_MAX_LOW_S) &&
         nobleVerifies(() => p256.verify(signature, sha3_256(message), publicKey, { prehash: false, lowS: true })),
+      verifySha256: (signature, message, publicKey) =>
+        isWellFormedEcdsaInput(signature, publicKey, SECP256R1_N, SECP256R1_MAX_LOW_S) &&
+        nobleVerifies(() => p256.verify(signature, sha256(message), publicKey, { prehash: false, lowS: true })),
     },
   };
 }
@@ -546,7 +560,7 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
   function makeEcdsaCurve(
     curveName: "secp256k1" | "prime256v1",
     curveN: bigint,
-    curveHalfN: bigint,
+    curveMaxLowS: bigint,
     spkiPrefix: Uint8Array,
     fallbackCurve: EcdsaCurveProvider,
     isSupported: () => boolean,
@@ -573,16 +587,29 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       signSha3: (message, privateKey) => fallbackCurve.signSha3(message, privateKey),
       verifySha3(signature, message, publicKey) {
         if (!isSupported()) return fallbackCurve.verifySha3(signature, message, publicKey);
-        // OpenSSL accepts high-S signatures; enforce Aptos canonical low-S first.
-        if (!isWellFormedEcdsaInput(signature, publicKey, curveN, curveHalfN)) return false;
-        try {
-          const pub = nc.createPublicKey({ key: concatBytes(spkiPrefix, publicKey), format: "der", type: "spki" });
-          return nc.verify("sha3-256", message, { key: pub, dsaEncoding: "ieee-p1363" }, signature);
-        } catch {
-          return false;
-        }
+        return nativeVerify("sha3-256", signature, message, publicKey);
+      },
+      verifySha256(signature, message, publicKey) {
+        if (!isSupported()) return fallbackCurve.verifySha256(signature, message, publicKey);
+        return nativeVerify("sha256", signature, message, publicKey);
       },
     };
+
+    function nativeVerify(
+      digest: "sha3-256" | "sha256",
+      signature: Uint8Array,
+      message: Uint8Array,
+      publicKey: Uint8Array,
+    ): boolean {
+      // OpenSSL accepts high-S signatures; enforce Aptos canonical low-S first.
+      if (!isWellFormedEcdsaInput(signature, publicKey, curveN, curveMaxLowS)) return false;
+      try {
+        const pub = nc.createPublicKey({ key: concatBytes(spkiPrefix, publicKey), format: "der", type: "spki" });
+        return nc.verify(digest, message, { key: pub, dsaEncoding: "ieee-p1363" }, signature);
+      } catch {
+        return false;
+      }
+    }
   }
 
   return {
@@ -680,10 +707,17 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
         return secp256k1Supported;
       },
     ),
-    secp256r1: makeEcdsaCurve("prime256v1", SECP256R1_N, SECP256R1_HALF_N, P256_SPKI_PREFIX, fallback.secp256r1, () => {
-      secp256r1Supported ??= probeEcdsaSha3(nc, "prime256v1", P256_SEC1_PREFIX, P256_SEC1_SUFFIX, P256_SPKI_PREFIX);
-      return secp256r1Supported;
-    }),
+    secp256r1: makeEcdsaCurve(
+      "prime256v1",
+      SECP256R1_N,
+      SECP256R1_MAX_LOW_S,
+      P256_SPKI_PREFIX,
+      fallback.secp256r1,
+      () => {
+        secp256r1Supported ??= probeEcdsaSha3(nc, "prime256v1", P256_SEC1_PREFIX, P256_SEC1_SUFFIX, P256_SPKI_PREFIX);
+        return secp256r1Supported;
+      },
+    ),
   };
 }
 

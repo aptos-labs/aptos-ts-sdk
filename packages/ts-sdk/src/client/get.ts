@@ -164,13 +164,14 @@ export async function paginateWithCursor<Req extends Record<string, any>, Res ex
 ): Promise<Res> {
   let out: Res = [] as unknown as Res;
   let cursor: string | undefined;
-  const requestParams = options.params as { start?: string; limit?: number };
+  // Copy so the caller's params object is never mutated between pages.
+  const requestParams: Record<string, any> = { ...options.params };
   do {
     const response = await getAptosFullNode<Req, Res>({
       aptosConfig: options.aptosConfig,
       originMethod: options.originMethod,
       path: options.path,
-      params: requestParams,
+      params: { ...requestParams },
       overrides: options.overrides,
     });
     /**
@@ -191,16 +192,29 @@ export async function paginateWithCursor<Req extends Record<string, any>, Res ex
   return out;
 }
 
-/// This function is a helper for paginating using a function wrapping an API using offset instead of start
+/**
+ * Helper for paginating an endpoint that returns an opaque `x-aptos-cursor` header
+ * (e.g. account resources/modules).
+ *
+ * `options.params.limit` is the total number of items to return across all pages; every
+ * other param (such as `ledger_version`) is sent unchanged on every page request.
+ * `options.params` is not mutated.
+ * @group Implementation
+ * @category Client
+ */
 export async function paginateWithObfuscatedCursor<Req extends Record<string, any>, Res extends Array<{}>>(
   options: GetAptosRequestOptions,
 ): Promise<Res> {
   let out: Res = [] as unknown as Res;
+  // Copy so the caller's params object is never mutated between pages.
+  const requestParams: Record<string, any> = { ...options.params };
+  const totalLimit = typeof requestParams.limit === "number" ? requestParams.limit : undefined;
   let cursor: string | undefined;
-  const requestParams = options.params as { start?: string; limit?: number };
-  const totalLimit = requestParams.limit;
   do {
-    const { response, cursor: newCursor } = await getPageWithObfuscatedCursor<Req, Res>({ ...options });
+    const { response, cursor: newCursor } = await getPageWithObfuscatedCursor<Req, Res>({
+      ...options,
+      params: requestParams,
+    });
 
     /**
      * the cursor is a "state key" from the API perspective. Client
@@ -210,34 +224,45 @@ export async function paginateWithObfuscatedCursor<Req extends Record<string, an
     cursor = newCursor;
     // Use concat instead of push(...) for better performance with large arrays
     out = out.concat(response.data) as Res;
-    if (options?.params) {
-      options.params.start = cursor;
-    }
+    // `getPageWithObfuscatedCursor` reads the cursor from `params.cursor` and sends it as `start`.
+    requestParams.cursor = cursor;
 
-    // Re-evaluate length
+    // Only ask for what is still missing from the total limit.
     if (totalLimit !== undefined) {
-      const newLimit = totalLimit - out.length;
-      if (newLimit <= 0) {
+      const remaining = totalLimit - out.length;
+      if (remaining <= 0) {
+        // A page may contain more than requested; never return more than the limit.
+        out = out.slice(0, totalLimit) as Res;
         break;
       }
-      requestParams.limit = newLimit;
+      requestParams.limit = remaining;
     }
   } while (cursor !== null && cursor !== undefined);
   return out;
 }
 
+/**
+ * Fetches a single page from an endpoint that returns an opaque `x-aptos-cursor` header.
+ *
+ * `options.params.cursor` is sent to the API as `start`. Every other defined param
+ * (e.g. `limit`, `ledger_version`) is forwarded unchanged; `undefined` values are dropped.
+ * @group Implementation
+ * @category Client
+ */
 export async function getPageWithObfuscatedCursor<Req extends Record<string, any>, Res extends Array<{}>>(
   options: GetAptosRequestOptions,
 ): Promise<{ response: AptosResponse<Req, Res>; cursor: string | undefined }> {
-  const requestParams: { start?: string; limit?: number } = {};
-
-  // Drop any other values
-  // TODO: Throw error if cursor is not a string
-  if (typeof options.params?.cursor === "string") {
-    requestParams.start = options.params.cursor;
+  const { cursor: requestCursor, ...rest } = (options.params ?? {}) as Record<string, any>;
+  const requestParams: Record<string, string | number | bigint | boolean> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (value !== undefined && value !== null) {
+      requestParams[key] = value;
+    }
   }
-  if (typeof options.params?.limit === "number") {
-    requestParams.limit = options.params.limit;
+
+  // TODO: Throw error if cursor is not a string
+  if (typeof requestCursor === "string") {
+    requestParams.start = requestCursor;
   }
 
   const response = await getAptosFullNode<Req, Res>({
