@@ -135,7 +135,7 @@ export const FIREBASE_AUTH_ISS_PATTERN = /^https:\/\/securetoken\.google\.com\/[
  *
  * The explicit structural type prevents TypeScript from inferring `import("util").TextEncoder`
  * (from `@types/node`) into the emitted `.d.ts`, which would force every SDK consumer to
- * have `@types/node` installed. The SDK is runtime-agnostic (browser/Node/Bun/Deno/RN), so
+ * have `@types/node` installed. The SDK is runtime-agnostic (browser/Node/Bun/RN), so
  * we expose only the minimal shape the SDK actually uses.
  */
 export const TEXT_ENCODER: { encode(input: string): Uint8Array } = new TextEncoder();
