@@ -101,9 +101,14 @@ export class Secp256r1PublicKey extends PublicKey {
    * unambiguous form — the input is interpreted as raw bytes regardless of
    * what they encode. Pair with {@link Secp256r1PrivateKey.signBytes}.
    *
-   * The message is SHA3-256 hashed before verification (matching the
-   * Aptos-side Secp256r1 signing convention), and the signature is required
-   * to be in canonical low-S form for malleability resistance.
+   * For a raw {@link Secp256r1Signature}, the message is SHA3-256 hashed before
+   * verification (matching the Aptos-side Secp256r1 signing convention), and the
+   * signature is required to be in canonical low-S form for malleability resistance.
+   *
+   * For a {@link WebAuthnSignature} (a passkey assertion), the rules are the ones
+   * aptos-core applies on chain: the client data's `challenge` must be the
+   * SHA3-256 hash of `message`, and the signature must be a low-S ECDSA P-256 /
+   * SHA-256 signature over `authenticatorData || SHA-256(clientDataJSON)`.
    *
    * @param args - The arguments for verification.
    * @param args.message - The exact bytes that were signed.
@@ -113,6 +118,9 @@ export class Secp256r1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Signature }): boolean {
     const { message, signature } = args;
+    if (signature instanceof WebAuthnSignature) {
+      return verifyWebAuthnAssertion({ message, signature, publicKey: this.toUint8Array() });
+    }
     return nativeCrypto.secp256r1.verifySha3(signature.toUint8Array(), message, this.toUint8Array());
   }
 
@@ -505,6 +513,107 @@ export class Secp256r1PrivateKey extends PrivateKey {
     return this.cleared;
   }
 }
+
+// region WebAuthn verification
+//
+// Mirrors `PartialAuthenticatorAssertionResponse::verify` in aptos-core
+// (`types/src/transaction/webauthn.rs`), which is what validators run for a
+// `SingleKey` / `MultiKey` authenticator carrying a WebAuthn signature:
+//   1. `clientDataJSON` deserializes as passkey-types' `CollectedClientData`
+//      (a JSON object with a known `type`, string `challenge` and `origin`, and
+//      an optional boolean `crossOrigin`; unknown keys are allowed);
+//   2. the `challenge` decodes (base64url, else base64; padding optional) to
+//      SHA3-256 of the signing message;
+//   3. the signature is a canonical (low-S) P-256 ECDSA signature, with SHA-256
+//      as the digest, over `authenticatorData || SHA-256(clientDataJSON)`.
+
+/** `ClientDataType` values accepted by passkey-types 0.2 (`webauthn/attestation.rs`). */
+const WEBAUTHN_CLIENT_DATA_TYPES: ReadonlySet<string> = new Set(["webauthn.create", "webauthn.get", "payment.get"]);
+
+const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * Unpadded base64 decoding with the `data-encoding` crate's rules: only the
+ * given alphabet, a length that is not 1 mod 4, and (optionally) zero trailing bits.
+ */
+function decodeUnpaddedBase64(input: string, alphabet: string, checkTrailingBits: boolean): Uint8Array | undefined {
+  if (input.length % 4 === 1) return undefined;
+  const out = new Uint8Array(Math.floor((input.length * 3) / 4));
+  let buffer = 0;
+  let bits = 0;
+  let offset = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const value = alphabet.indexOf(input[i]);
+    if (value < 0) return undefined;
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[offset] = (buffer >> bits) & 0xff;
+      offset += 1;
+    }
+    buffer &= (1 << bits) - 1;
+  }
+  if (checkTrailingBits && buffer !== 0) return undefined;
+  return out;
+}
+
+/** passkey-types `Bytes::try_from(&str)`: base64url first, then standard base64, trailing `=` ignored. */
+function decodeWebAuthnChallenge(challenge: string): Uint8Array | undefined {
+  const unpadded = challenge.replace(/=+$/, "");
+  return (
+    decodeUnpaddedBase64(unpadded, BASE64URL_ALPHABET, false) ?? decodeUnpaddedBase64(unpadded, BASE64_ALPHABET, true)
+  );
+}
+
+/** Returns the decoded `challenge` of a well-formed `clientDataJSON`, or `undefined`. */
+function parseWebAuthnClientDataChallenge(clientDataJSON: Uint8Array): Uint8Array | undefined {
+  let parsed: unknown;
+  try {
+    // `ignoreBOM` keeps a leading BOM in the string so `JSON.parse` rejects it, like serde_json.
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(clientDataJSON));
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const { type, challenge, origin, crossOrigin } = parsed as Record<string, unknown>;
+  if (typeof type !== "string" || !WEBAUTHN_CLIENT_DATA_TYPES.has(type)) return undefined;
+  if (typeof challenge !== "string" || typeof origin !== "string") return undefined;
+  if (crossOrigin !== undefined && crossOrigin !== null && typeof crossOrigin !== "boolean") return undefined;
+  return decodeWebAuthnChallenge(challenge);
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+/**
+ * Verifies a WebAuthn (passkey) assertion over `message` the way aptos-core does.
+ * See the region comment above for the exact rules.
+ */
+function verifyWebAuthnAssertion(args: {
+  message: Uint8Array;
+  signature: WebAuthnSignature;
+  publicKey: Uint8Array;
+}): boolean {
+  const { message, signature, publicKey } = args;
+  const clientDataJSON = signature.clientDataJSON.toUint8Array();
+  const challenge = parseWebAuthnClientDataChallenge(clientDataJSON);
+  if (challenge === undefined || !bytesEqual(challenge, nativeCrypto.sha3_256(message))) return false;
+
+  const authenticatorData = signature.authenticatorData.toUint8Array();
+  const clientDataHash = nativeCrypto.sha256(clientDataJSON);
+  const verificationData = new Uint8Array(authenticatorData.length + clientDataHash.length);
+  verificationData.set(authenticatorData, 0);
+  verificationData.set(clientDataHash, authenticatorData.length);
+  return nativeCrypto.secp256r1.verifySha256(signature.signature.toUint8Array(), verificationData, publicKey);
+}
+
+// endregion
 
 export class WebAuthnSignature extends Signature {
   signature: Hex;

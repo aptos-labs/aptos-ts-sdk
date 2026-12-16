@@ -125,6 +125,16 @@ export abstract class AbstractMultiKey extends AccountPublicKey {
  */
 export class MultiKey extends AbstractMultiKey {
   /**
+   * Maximum number of public keys in a MultiKey. Matches aptos-core (`MultiKey::new` with
+   * `MAX_NUM_OF_SIGS` in `types/src/transaction/authenticator.rs`) and the framework's
+   * `multi_key::MAX_NUMBER_OF_PUBLIC_KEYS`: the signature bitmap has 32 bits, so a key at
+   * index 32 or above could never sign.
+   * @group Implementation
+   * @category Serialization
+   */
+  static readonly MAX_KEYS = 32;
+
+  /**
    * List of any public keys
    * @group Implementation
    * @category Serialization
@@ -167,6 +177,10 @@ export class MultiKey extends AbstractMultiKey {
   constructor(args: { publicKeys: Array<PublicKey>; signaturesRequired: number }) {
     const { publicKeys, signaturesRequired } = args;
     super({ publicKeys });
+
+    if (publicKeys.length > MultiKey.MAX_KEYS) {
+      throw new Error(`A MultiKey can have at most ${MultiKey.MAX_KEYS} public keys, received ${publicKeys.length}`);
+    }
 
     // Validate number of public keys is greater than signature required
     if (signaturesRequired < 1) {
