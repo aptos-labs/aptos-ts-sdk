@@ -58,7 +58,7 @@ import { waitForIndexerOnVersion } from "./utils.js";
 import { CurrentFungibleAssetBalancesBoolExp } from "../types/generated/types.js";
 import { view } from "../internal/view.js";
 import { isEncodedStruct, parseEncodedStruct } from "../utils/index.js";
-import { memoizeAsync } from "../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../utils/memoize.js";
 import { AccountAbstraction } from "./account/abstraction.js";
 
 /**
@@ -837,7 +837,7 @@ export class Account {
           }
           return undefined;
         },
-        `coin-mapping-${faMetadataAddress.toString()}`,
+        endpointCacheKey("coin-mapping", this.config, [faMetadataAddress]),
         1000 * 60 * 5, // 5 minutes
       )();
     }

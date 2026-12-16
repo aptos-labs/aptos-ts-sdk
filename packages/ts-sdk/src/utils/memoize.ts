@@ -1,6 +1,9 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
+import type { AptosConfig } from "../api/aptosConfig.js";
+import { AptosApiType } from "./const.js";
+
 /**
  * Maximum number of entries to keep in the cache to prevent unbounded memory growth.
  * When this limit is exceeded, the oldest entries are evicted.
@@ -239,4 +242,35 @@ export function clearMemoizeCache(): void {
  */
 export function getMemoizeCacheSize(): number {
   return cache.size;
+}
+
+/**
+ * Builds a memoization cache key for data fetched from one of the configured endpoints.
+ *
+ * The memoize cache is process-wide, so it is shared by every `Aptos` / `AptosConfig` instance.
+ * Keying on `aptosConfig.network` alone is not enough: two `Network.CUSTOM` configs pointing at
+ * different nodes (or a `fullnode` override on a named network) would read each other's cached
+ * ledger info, chain id, module ABIs, etc. This helper always includes the resolved request URL
+ * of the endpoint the data comes from, so entries can only be shared between configs that talk
+ * to the same server.
+ *
+ * API keys and custom headers are deliberately not part of the key: the same URL serves the
+ * same chain data regardless of which credentials are used to read it.
+ *
+ * @param namespace - A unique prefix for the caller, e.g. "ledger-info".
+ * @param aptosConfig - The config whose endpoint the cached data is fetched from.
+ * @param parts - Anything else that distinguishes entries (addresses, module names, ...).
+ * @param apiType - The endpoint the data is fetched from. Defaults to the fullnode.
+ * @group Implementation
+ * @category Utils
+ */
+export function endpointCacheKey(
+  namespace: string,
+  aptosConfig: AptosConfig,
+  parts: ReadonlyArray<string | number | bigint | { toString(): string }> = [],
+  apiType: AptosApiType = AptosApiType.FULLNODE,
+): string {
+  const url = aptosConfig.getRequestUrl(apiType);
+  // JSON-encode the variable parts so that values containing the separator cannot collide.
+  return `${namespace}-${JSON.stringify([url, ...parts.map((part) => String(part))])}`;
 }
