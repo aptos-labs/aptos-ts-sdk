@@ -78,13 +78,31 @@ type ArchivalRetryTarget = {
   forwardCredentials: boolean;
 };
 
+/** Domain of the Aptos Labs nodes, whose archival endpoints (e.g. `archive.mainnet.aptoslabs.com`) accept the same API keys. */
+const APTOS_LABS_DOMAIN = "aptoslabs.com";
+
+/**
+ * Whether the URL is an https URL on the default port of `aptoslabs.com` or one of its subdomains. The Aptos
+ * Labs nodes (`api.mainnet.aptoslabs.com`, `api.testnet.aptoslabs.com`) advertise archival endpoints on a
+ * different host (`archive.mainnet.aptoslabs.com`, `archive.testnet.aptoslabs.com`) that takes the same keys.
+ */
+function isAptosLabsHost(url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  return (
+    url.protocol === "https:" &&
+    url.port === "" &&
+    (host === APTOS_LABS_DOMAIN || host.endsWith(`.${APTOS_LABS_DOMAIN}`))
+  );
+}
+
 /**
  * Validates the archival endpoint advertised in a pruning error, returning undefined if it is unusable.
  *
  * The endpoint is chosen by the node rather than the caller, so it must be an absolute http(s) URL that does
  * not downgrade an https request, and credentials are only forwarded to it when it has the same origin
- * (scheme, host and port) as the original request. Comparing hostname suffixes is not safe: hosts under a
- * shared suffix such as `vercel.app` or `co.uk`, or unrelated IP addresses, can belong to different parties.
+ * (scheme, host and port) as the original request, or when both are Aptos Labs hosts (see
+ * {@link isAptosLabsHost}). Comparing hostname suffixes in general is not safe: hosts under a shared suffix
+ * such as `vercel.app` or `co.uk`, or unrelated IP addresses, can belong to different parties.
  */
 function resolveArchivalRetryTarget(originalUrl: string, responseData: any): ArchivalRetryTarget | undefined {
   const advertisedEndpoint = responseData?.archival_endpoint;
@@ -110,7 +128,8 @@ function resolveArchivalRetryTarget(originalUrl: string, responseData: any): Arc
 
   return {
     url: advertisedEndpoint.replace(/\/+$/, ""),
-    forwardCredentials: archivalUrl.origin === originUrl.origin,
+    forwardCredentials:
+      archivalUrl.origin === originUrl.origin || (isAptosLabsHost(originUrl) && isAptosLabsHost(archivalUrl)),
   };
 }
 
