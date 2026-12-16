@@ -357,6 +357,14 @@ describe("Secp256r1Signature", () => {
 
     expect(signature.toString()).toEqual(singleSignerSecp256r1.signatureHex);
   });
+
+  it("should copy caller-provided Uint8Array so later mutations do not corrupt the signature", () => {
+    const callerBuf = Hex.fromHexInput(singleSignerSecp256r1.signatureHex).toUint8Array().slice();
+    const expectedHex = singleSignerSecp256r1.signatureHex;
+    const signature = new Secp256r1Signature(callerBuf);
+    callerBuf.fill(0);
+    expect(signature.toString()).toEqual(expectedHex);
+  });
 });
 
 describe("WebAuthnSignature", () => {

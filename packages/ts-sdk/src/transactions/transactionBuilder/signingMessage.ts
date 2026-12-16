@@ -6,7 +6,7 @@
  * @group Implementation
  * @category Transactions
  */
-import { sha3_256 as sha3Hash } from "@noble/hashes/sha3.js";
+import { nativeSha3_256 } from "../../core/crypto/nativeHash.js";
 import { RAW_TRANSACTION_SALT, RAW_TRANSACTION_WITH_DATA_SALT, TEXT_ENCODER } from "../../utils/const.js";
 import { FeePayerRawTransaction, MultiAgentRawTransaction } from "../instances/index.js";
 import { AnyRawTransaction, AnyRawTransactionInstance } from "../types.js";
@@ -53,15 +53,11 @@ export function deriveTransactionType(transaction: AnyRawTransaction): AnyRawTra
  * @category Transactions
  */
 export function generateSigningMessage(bytes: Uint8Array, domainSeparator: string): Uint8Array {
-  const hash = sha3Hash.create();
-
   if (!domainSeparator.startsWith("APTOS::")) {
     throw new Error(`Domain separator needs to start with 'APTOS::'.  Provided - ${domainSeparator}`);
   }
 
-  hash.update(TEXT_ENCODER.encode(domainSeparator));
-
-  const prefix = hash.digest();
+  const prefix = nativeSha3_256(TEXT_ENCODER.encode(domainSeparator));
 
   const body = bytes;
 

@@ -239,6 +239,38 @@ check(
   [...slhExternals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
 );
 
+// Non-cli entries must never statically import node:* built-ins (native crypto uses
+// runtime process.getBuiltinModule("node:crypto") so browser bundlers stay clean).
+console.log("\n--- Browser runtime safety (no static node:* imports) ---");
+for (const entry of ["index.js", "core/crypto/index.js", "functions/account.js", "slh-dsa-sha2-128s.js"]) {
+  const externals = collectStaticExternals(entry);
+  const nodeBuiltins = [...externals].filter((s) => s.startsWith("node:"));
+  check(
+    `${entry} does not statically import node:* built-ins`,
+    nodeBuiltins.length === 0,
+    nodeBuiltins.length > 0 ? `reached: ${nodeBuiltins.join(", ")}` : undefined,
+  );
+}
+
+// Hash-only consumers must not pull in elliptic curves or ciphers via the shared provider.
+console.log("\n--- Hash-only tree-shaking isolation ---");
+const nativeHashExternals = collectStaticExternals("core/crypto/nativeHash.js");
+check(
+  "core/crypto/nativeHash.js does not statically import @noble/curves",
+  ![...nativeHashExternals].some((s) => s === "@noble/curves" || s.startsWith("@noble/curves/")),
+  `reached: ${[...nativeHashExternals].join(", ")}`,
+);
+check(
+  "core/crypto/nativeHash.js does not statically import @noble/ciphers",
+  ![...nativeHashExternals].some((s) => s === "@noble/ciphers" || s.startsWith("@noble/ciphers/")),
+  `reached: ${[...nativeHashExternals].join(", ")}`,
+);
+check(
+  "core/crypto/nativeHash.js does not statically import node:* built-ins",
+  ![...nativeHashExternals].some((s) => s.startsWith("node:")),
+  `reached: ${[...nativeHashExternals].join(", ")}`,
+);
+
 const slhEntryUrl = pathToFileURL(join(distDir, "slh-dsa-sha2-128s.js")).href;
 const mainEntryUrl = pathToFileURL(join(distDir, "index.js")).href;
 try {

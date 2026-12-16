@@ -18,6 +18,13 @@ runs:
     - run: pnpm test:repo
       shell: bash
 
+    # Run the unit suite a second time on the pure-JS @noble/* crypto providers
+    # (what browsers and React Native use) so both crypto implementations get the
+    # same coverage as native node:crypto.
+    - name: sdk-unit-test-noble-crypto
+      run: pnpm --filter @aptos-labs/ts-sdk unit-test:noble
+      shell: bash
+
     # Run the TS SDK tests.
     - uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # pin@v4.0.0
       name: sdk-pnpm-test

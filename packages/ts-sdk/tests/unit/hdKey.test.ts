@@ -1,9 +1,42 @@
 import { secp256k1WalletTestObject, wallet } from "./helper.js";
 import { Ed25519PrivateKey, Hex, Secp256k1PrivateKey } from "../../src/index.js";
-import { isValidBIP44Path, isValidHardenedPath } from "../../src/core/crypto/hdKey.js";
+import { isValidBIP44Path, isValidHardenedPath, mnemonicToSeed } from "../../src/core/crypto/hdKey.js";
 import { SlhDsaSha2128sPrivateKey } from "../../src/slh-dsa-sha2-128s.js";
 
 describe("Hierarchical Deterministic Key (hdkey)", () => {
+  describe("mnemonicToSeed", () => {
+    it("accepts valid BIP-39 word counts (12, 15, 18, 21, 24) and normalizes whitespace and casing", () => {
+      for (const count of [12, 15, 18, 21, 24]) {
+        const phrase = Array.from({ length: count }, (_, i) => `word${i}`).join(" ");
+        const seed = mnemonicToSeed(phrase);
+        expect(seed).toBeInstanceOf(Uint8Array);
+        expect(seed).toHaveLength(64);
+      }
+
+      const expected = mnemonicToSeed(wallet.mnemonic);
+      const messy = `  ${wallet.mnemonic.toUpperCase().replace(/ /g, "\t  ")}  `;
+      expect(mnemonicToSeed(messy)).toEqual(expected);
+    });
+
+    it("rejects incomplete or invalid word counts after normalization", () => {
+      const invalidPhrases = [
+        "",
+        "   ",
+        "word",
+        // 11-word incomplete phrase (missing a word from a 12-word mnemonic)
+        wallet.mnemonic.split(" ").slice(0, 11).join(" "),
+        Array.from({ length: 13 }, () => "abandon").join(" "),
+        Array.from({ length: 25 }, () => "abandon").join(" "),
+        // 11 words where NFKD expands U+00A8 into " \u0308", verifying the check runs after NFKD
+        `${Array.from({ length: 11 }, () => "abandon").join(" ")} \u00a8`,
+      ];
+
+      for (const phrase of invalidPhrases) {
+        expect(() => mnemonicToSeed(phrase)).toThrow("Invalid mnemonic");
+      }
+    });
+  });
+
   describe("hardened path", () => {
     it("Parsing a valid path should work", () => {
       expect(isValidHardenedPath(wallet.path)).toBe(true);

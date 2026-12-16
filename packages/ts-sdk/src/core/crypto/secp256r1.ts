@@ -1,16 +1,10 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { sha3_256 } from "@noble/hashes/sha3.js";
-import { p256 } from "@noble/curves/nist.js";
+import { isValidEcdsaSignatureRange, nativeCrypto, SECP256R1_N } from "./nativeCrypto.js";
 import { Deserializer, Serializer } from "../../bcs/index.js";
 import { Hex } from "../hex.js";
-import {
-  HexInput,
-  PrivateKeyVariants,
-  SigningScheme as AuthenticationKeyScheme,
-  AnyPublicKeyVariant,
-} from "../../types/index.js";
+import { HexInput, PrivateKeyVariants, SigningScheme, AnyPublicKeyVariant } from "../../types/index.js";
 import { PublicKey, VerifySignatureAsyncArgs } from "./publicKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { Signature } from "./signature.js";
@@ -60,8 +54,7 @@ export class Secp256r1PublicKey extends PublicKey {
     }
 
     if (keyLength === Secp256r1PublicKey.COMPRESSED_LENGTH) {
-      const point = p256.Point.fromBytes(hex.toUint8Array());
-      this.key = Hex.fromHexInput(point.toBytes(false));
+      this.key = Hex.fromHexInput(nativeCrypto.secp256r1.decompressPublicKey(hex.toUint8Array()));
     } else {
       this.key = hex;
     }
@@ -120,8 +113,7 @@ export class Secp256r1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Signature }): boolean {
     const { message, signature } = args;
-    const sha3Message = sha3_256(message);
-    return p256.verify(signature.toUint8Array(), sha3Message, this.toUint8Array(), { prehash: false, lowS: true });
+    return nativeCrypto.secp256r1.verifySha3(signature.toUint8Array(), message, this.toUint8Array());
   }
 
   /**
@@ -254,7 +246,7 @@ export class Secp256r1PublicKey extends PublicKey {
     serializer.serializeU32AsUleb128(AnyPublicKeyVariant.Secp256r1);
     serializer.serializeFixedBytes(this.bcsToBytes());
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.SingleKey,
+      scheme: SigningScheme.SingleKey,
       input: serializer.toUint8Array(),
     });
   }
@@ -374,8 +366,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   signBytes(message: Uint8Array): Secp256r1Signature {
     this.ensureNotCleared();
-    const sha3Message = sha3_256(message);
-    const signature = p256.sign(sha3Message, this.key.toUint8Array(), { prehash: false });
+    const signature = nativeCrypto.secp256r1.signSha3(message, this.key.toUint8Array());
     return new Secp256r1Signature(signature);
   }
 
@@ -450,7 +441,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    * @category Serialization
    */
   static generate(): Secp256r1PrivateKey {
-    const hexInput = p256.utils.randomSecretKey();
+    const hexInput = nativeCrypto.secp256r1.randomSecretKey();
     return new Secp256r1PrivateKey(hexInput);
   }
 
@@ -464,7 +455,7 @@ export class Secp256r1PrivateKey extends PrivateKey {
    */
   publicKey(): Secp256r1PublicKey {
     this.ensureNotCleared();
-    const bytes = p256.getPublicKey(this.key.toUint8Array(), false);
+    const bytes = nativeCrypto.secp256r1.getPublicKey(this.key.toUint8Array());
     return new Secp256r1PublicKey(bytes);
   }
 
@@ -598,13 +589,14 @@ export class Secp256r1Signature extends Signature {
   constructor(hexInput: HexInput) {
     super();
 
-    const hex = Hex.fromHexInput(hexInput);
-    const signatureLength = hex.toUint8Array().length;
-    if (signatureLength !== Secp256r1Signature.LENGTH) {
-      throw new Error(`Signature length should be ${Secp256r1Signature.LENGTH}, received ${signatureLength}`);
+    const sigBytes = new Uint8Array(Hex.fromHexInput(hexInput).toUint8Array());
+    if (sigBytes.length !== Secp256r1Signature.LENGTH) {
+      throw new Error(`Signature length should be ${Secp256r1Signature.LENGTH}, received ${sigBytes.length}`);
     }
-    const signature = p256.Signature.fromBytes(hex.toUint8Array());
-    this.data = Hex.fromHexInput(signature.toBytes());
+    if (!isValidEcdsaSignatureRange(sigBytes, SECP256R1_N)) {
+      throw new Error("Invalid Secp256r1 signature: r or s out of range");
+    }
+    this.data = new Hex(sigBytes);
   }
 
   /**

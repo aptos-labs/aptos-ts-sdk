@@ -1,4 +1,4 @@
-import { AnyPublicKeyVariant, SigningScheme as AuthenticationKeyScheme, HexInput } from "../../types/index.js";
+import { AnyPublicKeyVariant, SigningScheme, HexInput } from "../../types/index.js";
 import { Deserializer } from "../../bcs/deserializer.js";
 import { Serializer } from "../../bcs/serializer.js";
 import { AuthenticationKey } from "../authenticationKey.js";
@@ -318,7 +318,7 @@ export class MultiKey extends AbstractMultiKey {
    */
   authKey(): AuthenticationKey {
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.MultiKey,
+      scheme: SigningScheme.MultiKey,
       input: this.toUint8Array(),
     });
   }
