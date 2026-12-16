@@ -22,7 +22,8 @@ const partialConfig = new AptosConfig({
 const { config: aptosConfig } = getAptosClient(partialConfig);
 
 function expectFullnodeHeaders(overrides: any) {
-  expect(overrides.API_KEY).toEqual("api-key");
+  // The API key is sent, but AptosApiError redacts it from the request it exposes.
+  expect(overrides.API_KEY).toEqual("[REDACTED]");
   expect(overrides.HEADERS).toHaveProperty("clientConfig");
   expect(overrides.HEADERS.clientConfig).toEqual("clientConfig-header");
   expect(overrides.HEADERS).toHaveProperty("fullnodeHeader");
