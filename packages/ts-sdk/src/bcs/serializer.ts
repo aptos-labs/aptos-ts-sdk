@@ -24,7 +24,7 @@ import {
 import { Hex } from "../core/hex.js";
 import { AnyNumber, Uint16, Uint32, Uint8 } from "../types/index.js";
 import { TEXT_ENCODER } from "../utils/const.js";
-import { isUint8Array } from "../utils/typedArray.js";
+import { isUint8Array } from "../utils/typeChecks.js";
 
 /**
  * This class serves as a base class for all serializable types. It facilitates

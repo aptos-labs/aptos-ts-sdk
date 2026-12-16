@@ -40,7 +40,7 @@ import { FederatedKeylessPublicKey } from "./federatedKeyless.js";
 import { generateSigningMessage } from "../../transactions/transactionBuilder/signingMessage.js";
 import { WeierstrassPoint } from "@noble/curves/abstract/weierstrass.js";
 import { Fp2 } from "@noble/curves/abstract/tower.js";
-import { isUint8Array } from "../../utils/typedArray.js";
+import { isUint8Array } from "../../utils/typeChecks.js";
 // Register keyless variants with the AnyPublicKey/AnySignature registry. This lives
 // next to the primitive definitions so that importing any keyless primitive (e.g.
 // `KeylessPublicKey`/`KeylessSignature`) triggers registration — not only importing an

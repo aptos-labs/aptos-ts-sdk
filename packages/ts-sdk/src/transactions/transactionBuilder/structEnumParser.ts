@@ -62,6 +62,7 @@ import {
   I256,
 } from "../../bcs/serializable/movePrimitives.js";
 import { MoveString, MoveOption } from "../../bcs/serializable/moveStructs.js";
+import { isError } from "../../utils/typeChecks.js";
 
 /**
  * Maximum nesting depth for structs, enums, and vectors.
@@ -296,7 +297,7 @@ export class StructEnumArgumentParser {
       this.moduleCache.set(cacheKey, accountModules);
       return accountModules;
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
+      const errorMessage = isError(error) ? error.message : String(error);
       throw new Error(`Failed to fetch module ${moduleAddress}${MODULE_SEPARATOR}${moduleName}: ${errorMessage}`);
     }
   }

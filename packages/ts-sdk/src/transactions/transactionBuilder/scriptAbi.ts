@@ -28,6 +28,7 @@ import {
   TypeTagVector,
 } from "../typeTag/index.js";
 import type { ScriptABI } from "../types.js";
+import { isError } from "../../utils/typeChecks.js";
 
 const MOVE_MAGIC = [0xa1, 0x1c, 0xeb, 0x0b] as const;
 const APTOS_BYTECODE_VERSION_MASK = 0x0a000000;
@@ -1012,7 +1013,7 @@ export function parseScriptAbi(bytecode: HexInput): ScriptABI {
   try {
     bytes = Hex.hexInputToUint8Array(bytecode);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = isError(error) ? error.message : String(error);
     invalidScript(`invalid hex input: ${reason}`);
   }
 

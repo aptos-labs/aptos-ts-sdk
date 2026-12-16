@@ -8,7 +8,7 @@ import { AuthenticationKey } from "../authenticationKey.js";
 import { Ed25519PublicKey, Ed25519Signature } from "./ed25519.js";
 import { AbstractMultiKey } from "./multiKey.js";
 import { Signature } from "./signature.js";
-import { isUint8Array } from "../../utils/typedArray.js";
+import { isUint8Array } from "../../utils/typeChecks.js";
 
 /**
  * Represents the public key of a K-of-N Ed25519 multi-sig transaction.

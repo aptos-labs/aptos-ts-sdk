@@ -2,7 +2,10 @@ import { runInNewContext } from "node:vm";
 import {
   AccountAddress,
   checkOrConvertArgument,
+  getErrorMessage,
   Hex,
+  isArrayBuffer,
+  isError,
   isUint8Array,
   MoveVector,
   parseTypeTag,
@@ -73,5 +76,56 @@ describe("cross-realm Uint8Array inputs", () => {
     expect(checkOrConvertArgument(foreignBytes("0x0102"), parseTypeTag("vector<u8>"), 0, [])).toEqual(
       MoveVector.U8([1, 2]),
     );
+  });
+});
+
+describe("isArrayBuffer", () => {
+  test("accepts same-realm and cross-realm ArrayBuffers", () => {
+    expect(isArrayBuffer(new ArrayBuffer(2))).toBe(true);
+    const foreign = runInNewContext("new ArrayBuffer(2)");
+    expect(foreign instanceof ArrayBuffer).toBe(false);
+    expect(isArrayBuffer(foreign)).toBe(true);
+  });
+
+  test("rejects other values", () => {
+    for (const value of [
+      undefined,
+      null,
+      0,
+      "buf",
+      {},
+      new Uint8Array(2),
+      new DataView(new ArrayBuffer(2)),
+      new SharedArrayBuffer(2),
+      { [Symbol.toStringTag]: "ArrayBuffer", byteLength: 2 },
+      Object.create(ArrayBuffer.prototype),
+    ]) {
+      expect(isArrayBuffer(value)).toBe(false);
+    }
+  });
+
+  test("checkOrConvertArgument converts a cross-realm ArrayBuffer to vector<u8>", () => {
+    const foreign: ArrayBuffer = runInNewContext("new Uint8Array([1, 2]).buffer");
+    expect(checkOrConvertArgument(foreign as any, parseTypeTag("vector<u8>"), 0, [])).toEqual(MoveVector.U8([1, 2]));
+  });
+});
+
+describe("isError", () => {
+  test("accepts same-realm and cross-realm errors", () => {
+    const foreign = runInNewContext("new TypeError('boom')");
+    expect(foreign instanceof Error).toBe(false);
+    for (const value of [new Error("x"), new TypeError("x"), new (class extends Error {})("x"), foreign]) {
+      expect(isError(value)).toBe(true);
+    }
+  });
+
+  test("rejects other values", () => {
+    for (const value of [undefined, null, "boom", { message: "boom" }, 1]) {
+      expect(isError(value)).toBe(false);
+    }
+  });
+
+  test("getErrorMessage reads a cross-realm error's message", () => {
+    expect(getErrorMessage(runInNewContext("new Error('boom')"))).toBe("boom");
   });
 });

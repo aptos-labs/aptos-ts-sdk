@@ -4,7 +4,7 @@
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { ParsingError, ParsingResult } from "./common.js";
 import { HexInput } from "../types/index.js";
-import { isUint8Array } from "../utils/typedArray.js";
+import { isUint8Array } from "../utils/typeChecks.js";
 
 /**
  * Provides reasons for parsing failures related to hexadecimal values.

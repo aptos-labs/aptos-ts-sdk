@@ -42,6 +42,7 @@ import { generateTransaction } from "./transactionSubmission.js";
 import { InputGenerateTransactionOptions, SimpleTransaction } from "../transactions/index.js";
 import { KeylessError, KeylessErrorType } from "../errors/index.js";
 import { FIREBASE_AUTH_ISS_PATTERN } from "../utils/const.js";
+import { isError } from "../utils/typeChecks.js";
 
 async function fetchPepper(args: {
   aptosConfig: AptosConfig;
@@ -426,7 +427,7 @@ export async function updateFederatedKeylessJwkSetTransaction(args: {
     }
   } catch (error) {
     let errorMessage: string;
-    if (error instanceof Error) {
+    if (isError(error)) {
       errorMessage = `${error.message}`;
     } else {
       errorMessage = `error unknown - ${error}`;

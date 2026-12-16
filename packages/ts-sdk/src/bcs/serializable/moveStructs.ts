@@ -9,7 +9,7 @@ import { Hex } from "../../core/hex.js";
 import { AccountAddress, AccountAddressInput } from "../../core/accountAddress.js";
 import { EntryFunctionArgument, TransactionArgument } from "../../transactions/instances/transactionArgument.js";
 import { TEXT_ENCODER } from "../../utils/const.js";
-import { isUint8Array } from "../../utils/typedArray.js";
+import { isUint8Array } from "../../utils/typeChecks.js";
 
 /**
  * This class is the Aptos Typescript SDK representation of a Move `vector<T>`,

@@ -34,6 +34,7 @@ import type { SingleKeySigner } from "./SingleKeyAccount.js";
 
 // Import and re-export from lightweight module for backward compatibility
 import { isKeylessSigner, type KeylessSigner } from "./keylessSigner.js";
+import { isError } from "../utils/typeChecks.js";
 
 export { isKeylessSigner, type KeylessSigner };
 
@@ -235,7 +236,7 @@ export abstract class AbstractKeylessAccount extends Serializable implements Key
       this.proof = await promise;
       this.emitter.emit("proofFetchFinish", { status: "Success" });
     } catch (error) {
-      if (error instanceof Error) {
+      if (isError(error)) {
         this.emitter.emit("proofFetchFinish", { status: "Failed", error: error.toString() });
       } else {
         this.emitter.emit("proofFetchFinish", { status: "Failed", error: "Unknown" });
@@ -326,9 +327,9 @@ export abstract class AbstractKeylessAccount extends Serializable implements Key
    * @category Account (On-Chain Model)
    */
   async waitForProofFetch() {
-    if (this.proofOrPromise instanceof Promise) {
-      await this.proofOrPromise;
-    }
+    // Awaiting a resolved proof is a no-op; `instanceof Promise` would miss promises and thenables
+    // from another realm.
+    await this.proofOrPromise;
   }
 
   /**

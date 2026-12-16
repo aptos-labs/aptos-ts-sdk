@@ -6,7 +6,7 @@ import { AccountPublicKey, PublicKey } from "./publicKey.js";
 import { Signature } from "./signature.js";
 import { AnyPublicKey, AnySignature } from "./singleKey.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
-import { isUint8Array } from "../../utils/typedArray.js";
+import { isUint8Array } from "../../utils/typeChecks.js";
 
 /**
  * Counts the number of set bits (1s) in a byte.

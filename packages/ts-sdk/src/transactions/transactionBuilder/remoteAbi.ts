@@ -80,7 +80,7 @@ import { warnIfDevelopment } from "../../utils/helpers.js";
 import { memoizeAsync } from "../../utils/memoize.js";
 import { MoveEnumArgument, MoveStructArgument, StructEnumArgumentParser } from "./structEnumParser.js";
 import { TEXT_ENCODER } from "../../utils/index.js";
-import { isUint8Array } from "../../utils/typedArray.js";
+import { isArrayBuffer, isUint8Array } from "../../utils/typeChecks.js";
 
 /**
  * Convert type arguments to only type tags, allowing for string representations of type tags.
@@ -760,7 +760,7 @@ function parseArgSync(
       if (isUint8Array(arg)) {
         return MoveVector.U8(arg);
       }
-      if (arg instanceof ArrayBuffer) {
+      if (isArrayBuffer(arg)) {
         return MoveVector.U8(new Uint8Array(arg));
       }
     }
@@ -865,13 +865,7 @@ function parseArgSync(
     }
 
     // Check if this looks like a custom struct/enum argument
-    if (
-      typeof arg === "object" &&
-      arg !== null &&
-      !isUint8Array(arg) &&
-      !(arg instanceof ArrayBuffer) &&
-      !Array.isArray(arg)
-    ) {
+    if (typeof arg === "object" && arg !== null && !isUint8Array(arg) && !isArrayBuffer(arg) && !Array.isArray(arg)) {
       // Struct/enum arguments require async conversion
       throw new Error(
         `Struct/enum arguments require async conversion. ` +
@@ -1063,7 +1057,7 @@ async function parseArgAsync(
       if (isUint8Array(arg)) {
         return MoveVector.U8(arg);
       }
-      if (arg instanceof ArrayBuffer) {
+      if (isArrayBuffer(arg)) {
         return MoveVector.U8(new Uint8Array(arg));
       }
     }
@@ -1197,13 +1191,7 @@ async function parseArgAsync(
     }
 
     // Handle custom public copy structs and enums
-    if (
-      typeof arg === "object" &&
-      arg !== null &&
-      !isUint8Array(arg) &&
-      !(arg instanceof ArrayBuffer) &&
-      !Array.isArray(arg)
-    ) {
+    if (typeof arg === "object" && arg !== null && !isUint8Array(arg) && !isArrayBuffer(arg) && !Array.isArray(arg)) {
       // Check if aptosConfig is available for fetching module ABI
       if (!aptosConfig) {
         throw new Error(

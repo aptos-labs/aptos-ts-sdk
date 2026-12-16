@@ -97,7 +97,7 @@ import {
   TypeTagVector,
 } from "../transactions/index.js";
 import { accountPublicKeyToBaseAccountPublicKey, accountPublicKeyToSigningScheme } from "../core/crypto/utils.js";
-import { isUint8Array } from "../utils/typedArray.js";
+import { isUint8Array } from "../utils/typeChecks.js";
 
 /**
  * Retrieves account information for a specified account address.
