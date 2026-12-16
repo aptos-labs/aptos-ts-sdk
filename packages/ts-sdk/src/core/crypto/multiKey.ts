@@ -307,11 +307,13 @@ export class MultiKey extends AbstractMultiKey {
 
   /**
    * Returns the signer indices encoded in the signature's bitmap, or `undefined` if the bitmap is structurally
-   * invalid for this MultiKey. Mirrors aptos-core's `MultiKeyAuthenticator::to_single_key_authenticators`: the bitmap
-   * must have at least one set bit, the number of set bits must equal the number of signatures, and every set bit
-   * must refer to an existing public key.
+   * invalid for this MultiKey: the bitmap must have canonical length (`ceil(publicKeys.length / 8)`), have at
+   * least one set bit, have popcount equal to the number of signatures, and refer only to existing public keys.
    */
   private validSignerIndices(signature: MultiKeySignature): number[] | undefined {
+    if (signature.bitmap.length !== this.bitmapLength()) {
+      return undefined;
+    }
     const signerIndices = signature.bitMapToSignerIndices();
     if (signerIndices.length === 0 || signerIndices.length !== signature.signatures.length) {
       return undefined;

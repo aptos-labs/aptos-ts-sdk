@@ -78,6 +78,9 @@ export class Secp256k1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Secp256k1Signature }): boolean {
     const { message, signature } = args;
+    if (!(signature instanceof Secp256k1Signature)) {
+      return false;
+    }
     return nativeCrypto.secp256k1.verifySha3(signature.toUint8Array(), message, this.key.toUint8Array());
   }
 

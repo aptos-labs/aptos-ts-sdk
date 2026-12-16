@@ -114,6 +114,9 @@ export class Ed25519PublicKey extends AccountPublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Signature }): boolean {
     const { message, signature } = args;
+    if (!(signature instanceof Ed25519Signature)) {
+      return false;
+    }
     if (!isCanonicalEd25519Signature(signature)) {
       return false;
     }
