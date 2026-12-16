@@ -26,15 +26,18 @@ import {
 } from "./index.js";
 import { AccountAddress } from "../../core/index.js";
 import { Identifier } from "../instances/identifier.js";
+import { MAX_TYPE_TAG_NESTING } from "./limits.js";
 
 /**
- * Determines if the provided string is a valid Move identifier, which can only contain alphanumeric characters and underscores.
+ * Determines if the provided string is a valid Move identifier, using the same rules as aptos-core
+ * (`move_core_types::identifier::is_valid`): it must start with a letter, or with `_` or `$` followed by at
+ * least one more character, and may only contain alphanumeric characters, `_` and `$`.
  * @param str - The string to validate as a Move identifier.
  * @group Implementation
  * @category Transactions
  */
 function isValidIdentifier(str: string) {
-  return !!str.match(/^[_a-zA-Z0-9]+$/);
+  return /^(?:[a-zA-Z][a-zA-Z0-9_$]*|[_$][a-zA-Z0-9_$]+)$/.test(str);
 }
 
 /**
@@ -150,6 +153,10 @@ export enum TypeTagParserErrorType {
   InvalidModuleNameCharacter = "module name must only contain alphanumeric or '_' characters",
   InvalidStructNameCharacter = "struct name must only contain alphanumeric or '_' characters",
   InvalidAddress = "struct address must be valid",
+  UnexpectedCharacterAfterTypeArguments = "unexpected characters after '>', expected ',' or '>' or end of input",
+  UnexpectedReference = "references are only allowed at the top level of a type",
+  UnexpectedGenericTypeArguments = "generic type parameters cannot have type arguments",
+  ExceededMaxNesting = "type arguments are nested too deeply",
 }
 
 /**
@@ -215,12 +222,22 @@ export function parseTypeTag(typeStr: string, options?: { allowGenerics?: boolea
   // This represents the current working string as a type or struct name
   let currentStr: string = "";
   let expectedTypes: number = 1;
+  // Whether the last non-whitespace character was a closing '>'. After it only ',', '>' or the
+  // end of input may follow, e.g. `0x1::a::B<u8>C` or `0x1::a::<u8>B` are invalid.
+  let closedTypeArgs = false;
 
   // Iterate through each character, and handle the border conditions
   while (cur < typeStr.length) {
     const char = typeStr[cur];
 
+    if (closedTypeArgs && char !== "," && char !== ">" && !isValidWhitespaceCharacter(char)) {
+      throw new TypeTagParserError(typeStr, TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+    }
+
     if (char === "<") {
+      if (saved.length >= MAX_TYPE_TAG_NESTING) {
+        throw new TypeTagParserError(typeStr, TypeTagParserErrorType.ExceededMaxNesting);
+      }
       // Start of a type argument, push current state onto a stack
       saved.push({
         savedExpectedTypes: expectedTypes,
@@ -235,7 +252,7 @@ export function parseTypeTag(typeStr: string, options?: { allowGenerics?: boolea
     } else if (char === ">") {
       // Process last type, if there is no type string, then don't parse it
       if (currentStr !== "") {
-        const newType = parseTypeTagInner(currentStr, innerTypes, allowGenerics);
+        const newType = parseTypeTagInner(currentStr, innerTypes, allowGenerics, false);
         curTypes.push(newType);
       }
 
@@ -256,6 +273,7 @@ export function parseTypeTag(typeStr: string, options?: { allowGenerics?: boolea
       curTypes = savedTypes;
       currentStr = savedStr;
       expectedTypes = savedExpectedTypes;
+      closedTypeArgs = true;
     } else if (char === ",") {
       // Comma means we need to start parsing a new tag, push the previous one to the curTypes
 
@@ -269,18 +287,19 @@ export function parseTypeTag(typeStr: string, options?: { allowGenerics?: boolea
       }
 
       // Process characters before as a type
-      const newType = parseTypeTagInner(currentStr, innerTypes, allowGenerics);
+      const newType = parseTypeTagInner(currentStr, innerTypes, allowGenerics, false);
 
       // parse type tag and push it on the types
       innerTypes = [];
       curTypes.push(newType);
       currentStr = "";
       expectedTypes += 1;
+      closedTypeArgs = false;
     } else if (isValidWhitespaceCharacter(char)) {
       // This means we should save what we have and everything else should skip until the next
       let parsedTypeTag = false;
       if (currentStr.length !== 0) {
-        const newType = parseTypeTagInner(currentStr, innerTypes, allowGenerics);
+        const newType = parseTypeTagInner(currentStr, innerTypes, allowGenerics, saved.length === 0);
 
         // parse type tag and push it on the types
         innerTypes = [];
@@ -316,7 +335,7 @@ export function parseTypeTag(typeStr: string, options?: { allowGenerics?: boolea
   // This prevents 'u8, u8' as an input
   switch (curTypes.length) {
     case 0:
-      return parseTypeTagInner(currentStr, innerTypes, allowGenerics);
+      return parseTypeTagInner(currentStr, innerTypes, allowGenerics, true);
     case 1:
       if (currentStr === "") {
         return curTypes[0];
@@ -334,10 +353,17 @@ export function parseTypeTag(typeStr: string, options?: { allowGenerics?: boolea
  * @param str - The string representation of the type tag to parse.
  * @param types - An array of TypeTag instances that represent internal types associated with the type tag.
  * @param allowGenerics - A boolean indicating whether generics are allowed in the parsing of the type tag.
+ * @param allowReference - Whether a reference (`&T`) is allowed here. Move only permits references at the
+ * top level of a type, never inside type arguments or another reference.
  * @group Implementation
  * @category Transactions
  */
-function parseTypeTagInner(str: string, types: Array<TypeTag>, allowGenerics: boolean): TypeTag {
+function parseTypeTagInner(
+  str: string,
+  types: Array<TypeTag>,
+  allowGenerics: boolean,
+  allowReference: boolean,
+): TypeTag {
   const trimmedStr = str.trim();
   const lowerCaseTrimmed = trimmedStr.toLowerCase();
   if (isPrimitive(lowerCaseTrimmed)) {
@@ -385,12 +411,18 @@ function parseTypeTagInner(str: string, types: Array<TypeTag>, allowGenerics: bo
     default: {
       // Reference will have to handle the inner type
       if (isRef(trimmedStr)) {
+        if (!allowReference) {
+          throw new TypeTagParserError(str, TypeTagParserErrorType.UnexpectedReference);
+        }
         const actualType = trimmedStr.substring(1);
-        return new TypeTagReference(parseTypeTagInner(actualType, types, allowGenerics));
+        return new TypeTagReference(parseTypeTagInner(actualType, types, allowGenerics, false));
       }
 
       // Generics are always expected to be T0 or T1
       if (isGeneric(trimmedStr)) {
+        if (types.length > 0) {
+          throw new TypeTagParserError(str, TypeTagParserErrorType.UnexpectedGenericTypeArguments);
+        }
         if (allowGenerics) {
           return new TypeTagGeneric(Number(trimmedStr.split("T")[1]));
         }
@@ -411,7 +443,8 @@ function parseTypeTagInner(str: string, types: Array<TypeTag>, allowGenerics: bo
       // Validate struct address
       let address: AccountAddress;
       try {
-        address = AccountAddress.fromString(structParts[0]);
+        // Like aptos-core's `AccountAddress::from_hex_literal`, accept short addresses such as `0xcafe`.
+        address = AccountAddress.fromString(structParts[0], { maxMissingChars: 63 });
       } catch {
         throw new TypeTagParserError(str, TypeTagParserErrorType.InvalidAddress);
       }
