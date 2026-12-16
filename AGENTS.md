@@ -14,7 +14,8 @@ This SDK must work in **all** of the following runtimes:
 - **React Native**
 - **Node.js** (>= 22)
 - **Bun**
-- **Deno**
+
+**Deno is not supported** (its CI and example were removed in 8.0.0). Don't add new Deno-specific code or claim Deno support in docs.
 
 **Do not use Node-only APIs in `packages/ts-sdk/src/`.** This means:
 - No `Buffer` — use `Uint8Array`, `atob`/`btoa`, or `TextEncoder`/`TextDecoder`

@@ -68,7 +68,7 @@ function randomScalarInRange(n: bigint, randomBytes: (length: number) => Uint8Ar
 // ---------------------------------------------------------------------------
 // Strict Ed25519 verification (matches ed25519-dalek `verify_strict`, which is
 // what Aptos validators use). Applied identically by every provider so that
-// `verifySignature` returns the same answer on Node.js, Bun, Deno, browsers
+// `verifySignature` returns the same answer on Node.js, Bun, browsers
 // and React Native:
 //   - `S` must be canonical (`S < L`),
 //   - `A` and `R` must be canonical point encodings (`y < p`, and no `x = 0`
@@ -260,7 +260,7 @@ export interface NodeCryptoLike {
   ): boolean;
 }
 
-// Static ASN.1 DER key prefixes (work across Node 22+, Bun, and Deno).
+// Static ASN.1 DER key prefixes (work across Node 22+ and Bun).
 const ED25519_PKCS8_PREFIX = new Uint8Array([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ]);
@@ -298,6 +298,7 @@ function importEd25519PrivateKey(nc: NodeCryptoLike, privateKey: Uint8Array): No
 }
 
 /**
+ * Deno is not a supported runtime, but this guard keeps the SDK from crashing it outright:
  * Deno < 2.9 (e.g. Deno 2.6.8 on Linux ARM64) panics in Rust during
  * `createECDH("secp256k1")`, terminating the process before a JS `try/catch`
  * can activate the noble fallback. Skip native secp256k1 probing on affected
@@ -691,7 +692,7 @@ const nodeCryptoModule = tryGetNodeCrypto<NodeCryptoLike>();
 
 /**
  * Active core cryptography provider: native `node:crypto` (with per-primitive
- * fallback to `@noble/*`) on Node.js >= 22, Bun, and Deno, or `@noble/*` in
+ * fallback to `@noble/*`) on Node.js >= 22 and Bun, or `@noble/*` in
  * browsers and React Native.
  */
 export const nativeCrypto: CryptoProvider = nodeCryptoModule
