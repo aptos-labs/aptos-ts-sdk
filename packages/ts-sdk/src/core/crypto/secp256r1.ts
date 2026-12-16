@@ -121,6 +121,9 @@ export class Secp256r1PublicKey extends PublicKey {
     if (signature instanceof WebAuthnSignature) {
       return verifyWebAuthnAssertion({ message, signature, publicKey: this.toUint8Array() });
     }
+    if (!(signature instanceof Secp256r1Signature)) {
+      return false;
+    }
     return nativeCrypto.secp256r1.verifySha3(signature.toUint8Array(), message, this.toUint8Array());
   }
 

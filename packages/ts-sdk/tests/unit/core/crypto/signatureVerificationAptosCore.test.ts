@@ -22,7 +22,12 @@ import {
   SECP256R1_N,
 } from "../../../../src/core/crypto/nativeCrypto.js";
 import { Secp256k1PrivateKey, Secp256k1Signature } from "../../../../src/core/crypto/secp256k1.js";
-import { Secp256r1PrivateKey, Secp256r1PublicKey, WebAuthnSignature } from "../../../../src/core/crypto/secp256r1.js";
+import {
+  Secp256r1PrivateKey,
+  Secp256r1PublicKey,
+  Secp256r1Signature,
+  WebAuthnSignature,
+} from "../../../../src/core/crypto/secp256r1.js";
 import { AnyPublicKey, AnySignature } from "../../../../src/core/crypto/singleKey.js";
 import { Hex } from "../../../../src/core/hex.js";
 import { Deserializer } from "../../../../src/bcs/deserializer.js";
@@ -402,6 +407,45 @@ describe("AnyPublicKey requires the AnySignature variant aptos-core pairs with t
     const raw = ed.signBytes(MESSAGE) as unknown as AnySignature;
     expect(() => edPublicKey.verifySignature({ message: MESSAGE, signature: raw })).not.toThrow();
     expect(edPublicKey.verifySignature({ message: MESSAGE, signature: raw })).toBe(false);
+  });
+});
+
+describe("Direct public key verification enforces runtime signature class", () => {
+  const ed = Ed25519PrivateKey.generate();
+  const k1 = Secp256k1PrivateKey.generate();
+  const r1 = Secp256r1PrivateKey.generate();
+
+  it("Ed25519PublicKey rejects non-Ed25519Signature instances even with valid raw bytes", () => {
+    const validBytes = ed.signBytes(MESSAGE).toUint8Array();
+    const asK1 = new Secp256k1Signature(validBytes);
+    const asWebAuthn = new WebAuthnSignature(validBytes, new Uint8Array(0), new Uint8Array(0));
+    expect(ed.publicKey().verifyBytes({ message: MESSAGE, signature: asK1 })).toBe(false);
+    expect(ed.publicKey().verifySignature({ message: MESSAGE, signature: asK1 })).toBe(false);
+    expect(ed.publicKey().verifyBytes({ message: MESSAGE, signature: asWebAuthn })).toBe(false);
+  });
+
+  it("Secp256k1PublicKey rejects non-Secp256k1Signature instances even with valid raw bytes", () => {
+    const validBytes = k1.signBytes(MESSAGE).toUint8Array();
+    const asEd = new Ed25519Signature(validBytes) as unknown as Secp256k1Signature;
+    const asWebAuthn = new WebAuthnSignature(
+      validBytes,
+      new Uint8Array(0),
+      new Uint8Array(0),
+    ) as unknown as Secp256k1Signature;
+    expect(k1.publicKey().verifyBytes({ message: MESSAGE, signature: asEd })).toBe(false);
+    expect(k1.publicKey().verifySignature({ message: MESSAGE, signature: asEd })).toBe(false);
+    expect(k1.publicKey().verifyBytes({ message: MESSAGE, signature: asWebAuthn })).toBe(false);
+  });
+
+  it("Secp256r1PublicKey rejects non-Secp256r1Signature/WebAuthnSignature instances even with valid raw bytes", () => {
+    const validBytes = r1.signBytes(MESSAGE).toUint8Array();
+    expect(r1.publicKey().verifyBytes({ message: MESSAGE, signature: new Secp256r1Signature(validBytes) })).toBe(true);
+    const asEd = new Ed25519Signature(validBytes);
+    const asK1 = new Secp256k1Signature(validBytes);
+    expect(r1.publicKey().verifyBytes({ message: MESSAGE, signature: asEd })).toBe(false);
+    expect(r1.publicKey().verifySignature({ message: MESSAGE, signature: asEd })).toBe(false);
+    expect(r1.publicKey().verifyBytes({ message: MESSAGE, signature: asK1 })).toBe(false);
+    expect(r1.publicKey().verifySignature({ message: MESSAGE, signature: asK1 })).toBe(false);
   });
 });
 

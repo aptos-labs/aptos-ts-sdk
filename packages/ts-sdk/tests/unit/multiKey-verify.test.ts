@@ -102,6 +102,30 @@ describe("MultiKey.verifySignature", () => {
     const signature = account.sign(MESSAGE);
     expect(multiKey.verifySignature({ message: "0badc0de00", signature })).toBe(false);
   });
+
+  it("returns false for zero-padded or short non-canonical bitmap lengths", () => {
+    const { account, multiKey } = build();
+    const valid = account.sign(MESSAGE);
+    expect(valid.bitmap).toEqual(new Uint8Array([0xc0]));
+
+    for (const paddedBitmap of [
+      new Uint8Array([0xc0, 0x00]),
+      new Uint8Array([0xc0, 0x00, 0x00]),
+      new Uint8Array([0xc0, 0x00, 0x00, 0x00]),
+    ]) {
+      const padded = new MultiKeySignature({ signatures: valid.signatures, bitmap: paddedBitmap });
+      expect(multiKey.verifySignature({ message: MESSAGE, signature: padded })).toBe(false);
+    }
+
+    // 9-key MultiKey requires a 2-byte bitmap; a 1-byte bitmap must be rejected.
+    const signers9 = Array.from({ length: 9 }, () => Account.generate());
+    const multiKey9 = new MultiKey({ publicKeys: signers9.map((s) => s.publicKey), signaturesRequired: 1 });
+    const sig0 = new AnySignature(signers9[0].sign(MESSAGE));
+    const canonical = new MultiKeySignature({ signatures: [sig0], bitmap: multiKey9.createBitmap({ bits: [0] }) });
+    const shortBitmap = new MultiKeySignature({ signatures: [sig0], bitmap: new Uint8Array([0x80]) });
+    expect(multiKey9.verifySignature({ message: MESSAGE, signature: canonical })).toBe(true);
+    expect(multiKey9.verifySignature({ message: MESSAGE, signature: shortBitmap })).toBe(false);
+  });
 });
 
 describe("MultiKey.verifySignatureAsync", () => {
@@ -165,5 +189,20 @@ describe("MultiKey.verifySignatureAsync", () => {
         options: { throwErrorWithReason: true },
       }),
     ).rejects.toThrow("Signature is not a MultiKeySignature");
+  });
+
+  it("returns false for zero-padded non-canonical bitmap lengths", async () => {
+    const { account, multiKey } = build();
+    const valid = account.sign(MESSAGE);
+    for (const paddedBitmap of [
+      new Uint8Array([0xc0, 0x00]),
+      new Uint8Array([0xc0, 0x00, 0x00]),
+      new Uint8Array([0xc0, 0x00, 0x00, 0x00]),
+    ]) {
+      const padded = new MultiKeySignature({ signatures: valid.signatures, bitmap: paddedBitmap });
+      await expect(
+        multiKey.verifySignatureAsync({ aptosConfig: config, message: MESSAGE, signature: padded }),
+      ).resolves.toBe(false);
+    }
   });
 });

@@ -154,6 +154,29 @@ describe("MultiEd25519PublicKey validation", () => {
     expect(restored.threshold).toBe(original.threshold);
     expect(restored.toString()).toBe(original.toString());
   });
+
+  it("deserialize and deserializeWithoutLength reject unaligned or truncated bytes", () => {
+    const mkBytes = (length: number, trailingByte: number) => {
+      const buf = new Uint8Array(length).fill(0x11);
+      if (length > 0) buf[length - 1] = trailingByte;
+      return buf;
+    };
+    const invalidInputs = [
+      new Uint8Array(0),
+      mkBytes(1, 1),
+      mkBytes(32, 1), // would overlap key 0 with trailing threshold byte
+      mkBytes(34, 1),
+      mkBytes(64, 2), // would overlap key 1 with trailing threshold byte
+      mkBytes(66, 2),
+    ];
+
+    for (const raw of invalidInputs) {
+      const serializer = new Serializer();
+      serializer.serializeBytes(raw);
+      expect(() => MultiEd25519PublicKey.deserialize(new Deserializer(serializer.toUint8Array()))).toThrow();
+      expect(() => MultiEd25519PublicKey.deserializeWithoutLength(new Deserializer(raw))).toThrow();
+    }
+  });
 });
 
 describe("MultiEd25519Signature", () => {
@@ -231,5 +254,14 @@ describe("MultiEd25519Signature", () => {
       bitmap: [0, 1],
     });
     expect(multiPub.verifySignature({ message: "0x00", signature: sig })).toBe(false);
+  });
+
+  it("deserialize rejects unaligned or truncated bytes instead of overlapping the bitmap", () => {
+    const invalidLengths = [0, 3, 5, 64, 67, 128, 131];
+    for (const length of invalidLengths) {
+      const serializer = new Serializer();
+      serializer.serializeBytes(new Uint8Array(length));
+      expect(() => MultiEd25519Signature.deserialize(new Deserializer(serializer.toUint8Array()))).toThrow();
+    }
   });
 });
