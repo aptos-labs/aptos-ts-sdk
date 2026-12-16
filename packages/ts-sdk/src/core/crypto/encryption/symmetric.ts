@@ -1,9 +1,6 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { randomBytes } from "@noble/hashes/utils.js";
-import { gcm } from "@noble/ciphers/aes.js";
-import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { type H2COpts, hash_to_field } from "@noble/curves/abstract/hash-to-curve.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
@@ -11,6 +8,7 @@ import type { WeierstrassPoint } from "@noble/curves/abstract/weierstrass.js";
 import type { Fp2 } from "@noble/curves/abstract/tower.js";
 import { Serializable, Serializer } from "../../../bcs/serializer.js";
 import { Deserializer } from "../../../bcs/deserializer.js";
+import { nativeCrypto } from "../nativeCrypto.js";
 import { leBytesToBigint } from "./fieldSerialization.js";
 import { g2ToBytes } from "./curveSerialization.js";
 
@@ -94,16 +92,16 @@ export class SymmetricKey extends Serializable {
       }
       this.key = key;
     } else {
-      this.key = randomBytes(SYMMETRIC_KEY_LENGTH);
+      this.key = nativeCrypto.randomBytes(SYMMETRIC_KEY_LENGTH);
     }
   }
 
   encrypt(msg: Serializable): SymmetricCiphertext {
-    const nonce = randomBytes(GCM_NONCE_LENGTH);
+    const nonce = nativeCrypto.randomBytes(GCM_NONCE_LENGTH);
     const serializer = new Serializer();
     msg.serialize(serializer);
     const bytes = serializer.toUint8Array();
-    const ctBody = gcm(this.key, nonce).encrypt(bytes);
+    const ctBody = nativeCrypto.aes128GcmEncrypt(this.key, nonce, bytes);
     return new SymmetricCiphertext(nonce, ctBody);
   }
 
@@ -117,11 +115,11 @@ export class SymmetricKey extends Serializable {
 }
 
 export function hmacKdf(otpSource: Uint8Array): Uint8Array {
-  return hkdf(sha256, otpSource, HKDF_SALT, new Uint8Array(), 32);
+  return nativeCrypto.hkdfSha256(otpSource, HKDF_SALT, new Uint8Array(), 32);
 }
 
 export function getRandomFr(): bigint {
-  const randomBigint = leBytesToBigint(randomBytes(128));
+  const randomBigint = leBytesToBigint(nativeCrypto.randomBytes(128));
   return bls12_381.fields.Fr.create(randomBigint);
 }
 

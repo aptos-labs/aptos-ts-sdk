@@ -1,4 +1,4 @@
-import { sha3_256 } from "@noble/hashes/sha3.js";
+import { nativeSha3_256, nativeSha3_256Chunks } from "../core/crypto/nativeHash.js";
 import { Serializer } from "../bcs/serializer.js";
 import { AccountAddress } from "../core/accountAddress.js";
 import { Hex } from "../core/hex.js";
@@ -72,31 +72,30 @@ export class DerivableAbstractedAccount extends AbstractedAccount {
     }
     const [moduleAddress, moduleName, functionName] = functionInfo.split("::");
 
-    const hash = sha3_256.create();
     // Serialize and append the function info
     const serializer = new Serializer();
     AccountAddress.fromString(moduleAddress).serialize(serializer);
     serializer.serializeStr(moduleName);
     serializer.serializeStr(functionName);
-    hash.update(serializer.toUint8Array());
 
     // Serialize and append the account identity
     const s2 = new Serializer();
     s2.serializeBytes(accountIdentifier);
-    hash.update(s2.toUint8Array());
 
-    // Append the domain separator
-    hash.update(new Uint8Array([DerivableAbstractedAccount.ADDRESS_DOMAIN_SEPERATOR]));
-
-    return hash.digest();
+    return nativeSha3_256Chunks([
+      serializer.toUint8Array(),
+      s2.toUint8Array(),
+      new Uint8Array([DerivableAbstractedAccount.ADDRESS_DOMAIN_SEPERATOR]),
+    ]);
   }
 
   signWithAuthenticator(message: HexInput): AccountAuthenticatorAbstraction {
     const messageBytes = Hex.fromHexInput(message).toUint8Array();
+    const digest = nativeSha3_256(messageBytes);
     return new AccountAuthenticatorAbstraction(
       this.authenticationFunction,
-      sha3_256(messageBytes),
-      this.sign(sha3_256(messageBytes)).value,
+      digest,
+      this.sign(digest.slice()).value,
       this.abstractPublicKey,
     );
   }

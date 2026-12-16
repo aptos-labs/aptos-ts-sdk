@@ -26,7 +26,7 @@ Runtime-specific tests exist in `examples/web-test/` (Playwright) and `examples/
 
 ## Requirements
 
-- **Node**: use the version in `.node-version` (currently `v22.12.0`). `package.json` requires `node >= 22`.
+- **Node**: use the version in `.node-version` (currently `v24.24.0`, needed to exercise native SLH-DSA verification in tests). `package.json` still requires `node >= 22` for consumers; keep `@types/node` on 22 so `src/` only uses APIs available there.
 - **pnpm**: repo uses `pnpm` (see `.tool-versions`, `package.json#packageManager`).
 
 ## Repo Layout

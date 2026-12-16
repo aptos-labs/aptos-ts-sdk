@@ -1,10 +1,8 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { hmac } from "@noble/hashes/hmac.js";
-import { sha512 } from "@noble/hashes/sha2.js";
-import * as bip39 from "@scure/bip39";
 import { TEXT_ENCODER } from "../../utils/const.js";
+import { nativeCrypto } from "./nativeCrypto.js";
 
 /**
  * Contains the derived cryptographic key as a Uint8Array.
@@ -90,7 +88,7 @@ const toBytes = (input: Uint8Array | string): Uint8Array =>
   typeof input === "string" ? TEXT_ENCODER.encode(input) : input;
 
 export const deriveKey = (hashSeed: Uint8Array | string, data: Uint8Array | string): DerivedKeys => {
-  const digest = hmac.create(sha512, toBytes(hashSeed)).update(toBytes(data)).digest();
+  const digest = nativeCrypto.hmacSha512(toBytes(hashSeed), toBytes(data));
   return {
     key: digest.slice(0, 32),
     chainCode: digest.slice(32),
@@ -124,6 +122,8 @@ const removeApostrophes = (val: string): string => val.replace(/'/g, "");
  */
 export const splitPath = (path: string): Array<string> => path.split("/").slice(1).map(removeApostrophes);
 
+const VALID_MNEMONIC_WORD_COUNTS = new Set([12, 15, 18, 21, 24]);
+
 /**
  * Normalizes the mnemonic by removing extra whitespace and making it lowercase
  * @param mnemonic the mnemonic seed phrase
@@ -135,6 +135,11 @@ export const mnemonicToSeed = (mnemonic: string): Uint8Array => {
     .trim()
     .split(/\s+/)
     .map((part) => part.toLowerCase())
-    .join(" ");
-  return bip39.mnemonicToSeedSync(normalizedMnemonic);
+    .join(" ")
+    .normalize("NFKD");
+  const words = normalizedMnemonic.split(" ");
+  if (!VALID_MNEMONIC_WORD_COUNTS.has(words.length)) {
+    throw new Error("Invalid mnemonic");
+  }
+  return nativeCrypto.pbkdf2Sha512(normalizedMnemonic, "mnemonic", 2048, 64);
 };

@@ -1,7 +1,6 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
 import * as bip39 from "@scure/bip39";
 import { wordlist as englishWordlist } from "@scure/bip39/wordlists/english.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
@@ -15,6 +14,8 @@ import {
 } from "../../types/index.js";
 import { Hex } from "../hex.js";
 import { registerPublicKeyVariant, registerSignatureVariant } from "./anyKeyRegistry.js";
+import { nativeRandomBytes } from "./nativeHash.js";
+import { slhDsaBackend } from "./slhDsaBackend.js";
 import { CKDPriv, deriveKey, HARDENED_OFFSET, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { PublicKey } from "./publicKey.js";
@@ -118,7 +119,7 @@ export class SlhDsaSha2128sPublicKey extends PublicKey {
     const messageToVerify = convertSigningMessage(message);
     const messageBytes = Hex.fromHexInput(messageToVerify).toUint8Array();
     const publicKeyBytes = this.key.toUint8Array();
-    return slh_dsa_sha2_128s.verify(signatureBytes, messageBytes, publicKeyBytes);
+    return slhDsaBackend.verify(signatureBytes, messageBytes, publicKeyBytes);
   }
 
   /**
@@ -235,7 +236,8 @@ const REDACTED_PRIVATE_KEY = "SlhDsaSha2128sPrivateKey([REDACTED])";
  * `signature.toUint8Array()`) instead of on the main thread.
  *
  * Signing is deterministic (FIPS 205 `opt_rand = PK.seed`), matching the Aptos node and the
- * other Aptos SDKs: the same key and message always produce the same signature.
+ * other Aptos SDKs: the same key and message always produce the same signature. Verification
+ * uses native `node:crypto` where available (Node.js 24.8+ / OpenSSL 3.5+).
  * @group Implementation
  * @category Serialization
  */
@@ -316,8 +318,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    */
   static generate(): SlhDsaSha2128sPrivateKey {
     // Generate a random 48-byte three seeds (3 * 16 bytes: SK seed + PRF seed + PK seed)
-    const threeSeeds = new Uint8Array(48);
-    crypto.getRandomValues(threeSeeds);
+    const threeSeeds = nativeRandomBytes(SlhDsaSha2128sPrivateKey.LENGTH);
     const privateKey = new SlhDsaSha2128sPrivateKey(threeSeeds, false);
     return privateKey;
   }
@@ -409,7 +410,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
   private getSecretKey(): Uint8Array {
     this.ensureNotCleared();
     if (this.secretKey === undefined) {
-      this.secretKey = slh_dsa_sha2_128s.keygen(this.threeSeeds.toUint8Array()).secretKey;
+      this.secretKey = slhDsaBackend.expandSeedToSecretKey(this.threeSeeds.toUint8Array());
     }
     return this.secretKey;
   }
@@ -478,8 +479,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
     const secretKey = this.getSecretKey();
     const messageToSign = convertSigningMessage(message);
     const messageBytes = Hex.fromHexInput(messageToSign).toUint8Array();
-    // extraEntropy: false selects deterministic signing (opt_rand = PK.seed, FIPS 205 Alg. 19).
-    const signatureBytes = slh_dsa_sha2_128s.sign(messageBytes, secretKey, { extraEntropy: false });
+    const signatureBytes = slhDsaBackend.sign(messageBytes, secretKey);
     return new SlhDsaSha2128sSignature(signatureBytes);
   }
 
@@ -496,7 +496,7 @@ export class SlhDsaSha2128sPrivateKey extends Serializable implements PrivateKey
    */
   publicKey(): SlhDsaSha2128sPublicKey {
     // getPublicKey returns a copy of PK.seed || PK.root from the (lazily derived) secret key
-    const publicKeyBytes = slh_dsa_sha2_128s.getPublicKey(this.getSecretKey());
+    const publicKeyBytes = slhDsaBackend.getPublicKey(this.getSecretKey());
     return new SlhDsaSha2128sPublicKey(publicKeyBytes);
   }
 

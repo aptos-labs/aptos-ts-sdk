@@ -1,9 +1,8 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { sha3_256 } from "@noble/hashes/sha3.js";
-import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { HDKey } from "@scure/bip32";
+import { nativeCrypto } from "./nativeCrypto.js";
 import { Serializable, Deserializer, Serializer } from "../../bcs/index.js";
 import { Hex } from "../hex.js";
 import { HexInput, PrivateKeyVariants } from "../../types/index.js";
@@ -53,8 +52,7 @@ export class Secp256k1PublicKey extends PublicKey {
     if (length === Secp256k1PublicKey.LENGTH) {
       this.key = hex;
     } else if (length === Secp256k1PublicKey.COMPRESSED_LENGTH) {
-      const point = secp256k1.Point.fromBytes(hex.toUint8Array());
-      this.key = Hex.fromHexInput(point.toBytes(false));
+      this.key = Hex.fromHexInput(nativeCrypto.secp256k1.decompressPublicKey(hex.toUint8Array()));
     } else {
       throw new Error(
         `PublicKey length should be ${Secp256k1PublicKey.LENGTH} or ${Secp256k1PublicKey.COMPRESSED_LENGTH}, received ${length}`,
@@ -80,11 +78,7 @@ export class Secp256k1PublicKey extends PublicKey {
    */
   verifyBytes(args: { message: Uint8Array; signature: Secp256k1Signature }): boolean {
     const { message, signature } = args;
-    const messageSha3Bytes = sha3_256(message);
-    return secp256k1.verify(signature.toUint8Array(), messageSha3Bytes, this.key.toUint8Array(), {
-      lowS: true,
-      prehash: false,
-    });
+    return nativeCrypto.secp256k1.verifySha3(signature.toUint8Array(), message, this.key.toUint8Array());
   }
 
   /**
@@ -292,7 +286,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    * @category Serialization
    */
   static generate(): Secp256k1PrivateKey {
-    const hexInput = secp256k1.utils.randomSecretKey();
+    const hexInput = nativeCrypto.secp256k1.randomSecretKey();
     return new Secp256k1PrivateKey(hexInput, false);
   }
 
@@ -435,8 +429,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    */
   signBytes(message: Uint8Array): Secp256k1Signature {
     this.ensureNotCleared();
-    const messageHashBytes = sha3_256(message);
-    const signature = secp256k1.sign(messageHashBytes, this.key.toUint8Array(), { lowS: true, prehash: false });
+    const signature = nativeCrypto.secp256k1.signSha3(message, this.key.toUint8Array());
     return new Secp256k1Signature(signature);
   }
 
@@ -488,7 +481,7 @@ export class Secp256k1PrivateKey extends Serializable implements PrivateKey {
    */
   publicKey(): Secp256k1PublicKey {
     this.ensureNotCleared();
-    const bytes = secp256k1.getPublicKey(this.key.toUint8Array(), false);
+    const bytes = nativeCrypto.secp256k1.getPublicKey(this.key.toUint8Array());
     return new Secp256k1PublicKey(bytes);
   }
 

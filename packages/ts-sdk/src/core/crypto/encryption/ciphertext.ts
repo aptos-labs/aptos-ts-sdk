@@ -6,12 +6,12 @@
  * BCS layout must match the Rust types in aptos_batch_encryption::shared::ciphertext.
  */
 
-import { ed25519 } from "@noble/curves/ed25519.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
 import type { Fp2 } from "@noble/curves/abstract/tower.js";
 import type { WeierstrassPoint } from "@noble/curves/abstract/weierstrass.js";
 import { Serializable, Serializer } from "../../../bcs/serializer.js";
 import { Deserializer } from "../../../bcs/deserializer.js";
+import { nativeCrypto } from "../nativeCrypto.js";
 import { leBytesToBigint, bigintToLEBytesFr, fp12ToLEBytes } from "./fieldSerialization.js";
 import { bytesToG2, G2_SIZE, g2ToBytes } from "./curveSerialization.js";
 import {
@@ -181,8 +181,8 @@ export class EncryptionKey extends Serializable {
    * The ciphertext Id must equal hash(vk || BCS(associated_data)) with ID_HASH_DST so the node can verify.
    */
   encrypt(plaintext: Serializable, associatedData: Serializable): Ciphertext {
-    const secretKey = ed25519.utils.randomSecretKey();
-    const publicKey = ed25519.getPublicKey(secretKey);
+    const secretKey = nativeCrypto.ed25519.randomSecretKey();
+    const publicKey = nativeCrypto.ed25519.getPublicKey(secretKey);
 
     // Serialize associated data first (Rust: bcs::to_bytes(associated_data))
     const adSerializer = new Serializer();
@@ -203,7 +203,7 @@ export class EncryptionKey extends Serializable {
     toSignSerializer.serializeBytes(associatedDataBytes);
     const toSign = toSignSerializer.toUint8Array();
 
-    const signature = ed25519.sign(toSign, secretKey);
+    const signature = nativeCrypto.ed25519.sign(toSign, secretKey);
 
     return new Ciphertext(publicKey, bibeCt, associatedDataBytes, signature);
   }

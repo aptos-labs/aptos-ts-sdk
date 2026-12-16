@@ -1,4 +1,4 @@
-import { sha3_256 } from "@noble/hashes/sha3.js";
+import { nativeSha3_256 } from "../core/crypto/nativeHash.js";
 import { AccountAddress } from "../core/index.js";
 import { Hex } from "../core/hex.js";
 import { AbstractPublicKey, AbstractSignature } from "../core/crypto/abstraction.js";
@@ -93,10 +93,11 @@ export class AbstractedAccount extends Account {
 
   signWithAuthenticator(message: HexInput): AccountAuthenticatorAbstraction {
     const messageBytes = Hex.fromHexInput(message).toUint8Array();
+    const digest = nativeSha3_256(messageBytes);
     return new AccountAuthenticatorAbstraction(
       this.authenticationFunction,
-      sha3_256(messageBytes),
-      this.sign(sha3_256(messageBytes)).toUint8Array(),
+      digest,
+      this.sign(digest.slice()).toUint8Array(),
     );
   }
 

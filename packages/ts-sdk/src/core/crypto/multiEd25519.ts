@@ -3,7 +3,7 @@
 
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { Deserializer, Serializer } from "../../bcs/index.js";
-import { SigningScheme as AuthenticationKeyScheme, HexInput } from "../../types/index.js";
+import { SigningScheme, HexInput } from "../../types/index.js";
 import { AuthenticationKey } from "../authenticationKey.js";
 import { Ed25519PublicKey, Ed25519Signature } from "./ed25519.js";
 import { AbstractMultiKey } from "./multiKey.js";
@@ -162,7 +162,7 @@ export class MultiEd25519PublicKey extends AbstractMultiKey {
    */
   authKey(): AuthenticationKey {
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.MultiEd25519,
+      scheme: SigningScheme.MultiEd25519,
       input: this.toUint8Array(),
     });
   }

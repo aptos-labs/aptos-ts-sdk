@@ -1,10 +1,5 @@
 import { Deserializer, Serializer } from "../../bcs/index.js";
-import {
-  AnyPublicKeyVariant,
-  AnySignatureVariant,
-  SigningScheme as AuthenticationKeyScheme,
-  HexInput,
-} from "../../types/index.js";
+import { AnyPublicKeyVariant, AnySignatureVariant, SigningScheme, HexInput } from "../../types/index.js";
 import { AuthenticationKey } from "../authenticationKey.js";
 import { Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature } from "./ed25519.js";
 import { AccountPublicKey, PublicKey } from "./publicKey.js";
@@ -146,7 +141,7 @@ export class AnyPublicKey extends AccountPublicKey {
    */
   authKey(): AuthenticationKey {
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.SingleKey,
+      scheme: SigningScheme.SingleKey,
       input: this.toUint8Array(),
     });
   }

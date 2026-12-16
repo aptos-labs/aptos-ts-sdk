@@ -1,7 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { randomBytes } from "@noble/hashes/utils.js";
+import { nativeRandomBytes } from "../core/crypto/nativeHash.js";
 
 import { bytesToBigIntLE, padAndPackBytesWithLen, poseidonHash } from "../core/crypto/poseidon.js";
 import { EphemeralPublicKey, EphemeralSignature } from "../core/crypto/ephemeral.js";
@@ -291,5 +291,5 @@ export class EphemeralKeyPair extends Serializable {
  * @category Account (On-Chain Model)
  */
 function generateBlinder(): Uint8Array {
-  return randomBytes(EphemeralKeyPair.BLINDER_LENGTH);
+  return nativeRandomBytes(EphemeralKeyPair.BLINDER_LENGTH);
 }

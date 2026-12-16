@@ -1,12 +1,12 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { ed25519 } from "@noble/curves/ed25519.js";
+import { nativeCrypto } from "./nativeCrypto.js";
 import { Deserializer } from "../../bcs/deserializer.js";
 import { Serializable, Serializer } from "../../bcs/serializer.js";
 import { AuthenticationKey } from "../authenticationKey.js";
 import { Hex } from "../hex.js";
-import { HexInput, SigningScheme as AuthenticationKeyScheme, PrivateKeyVariants } from "../../types/index.js";
+import { HexInput, SigningScheme, PrivateKeyVariants } from "../../types/index.js";
 import { CKDPriv, deriveKey, HARDENED_OFFSET, isValidHardenedPath, mnemonicToSeed, splitPath } from "./hdKey.js";
 import { PrivateKey } from "./privateKey.js";
 import { AccountPublicKey, PublicKey, VerifySignatureArgs, VerifySignatureAsyncArgs } from "./publicKey.js";
@@ -117,7 +117,7 @@ export class Ed25519PublicKey extends AccountPublicKey {
     if (!isCanonicalEd25519Signature(signature)) {
       return false;
     }
-    return ed25519.verify(signature.toUint8Array(), message, this.key.toUint8Array());
+    return nativeCrypto.ed25519.verify(signature.toUint8Array(), message, this.key.toUint8Array());
   }
 
   /**
@@ -186,7 +186,7 @@ export class Ed25519PublicKey extends AccountPublicKey {
    */
   authKey(): AuthenticationKey {
     return AuthenticationKey.fromSchemeAndBytes({
-      scheme: AuthenticationKeyScheme.Ed25519,
+      scheme: SigningScheme.Ed25519,
       input: this.toUint8Array(),
     });
   }
@@ -338,7 +338,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    * @category Serialization
    */
   static generate(): Ed25519PrivateKey {
-    const keyPair = ed25519.utils.randomSecretKey();
+    const keyPair = nativeCrypto.ed25519.randomSecretKey();
     return new Ed25519PrivateKey(keyPair, false);
   }
 
@@ -434,7 +434,10 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    *
    * To minimize the size of the unreachable-copy set, avoid calling
    * `toString()` / `toHexString()` on private keys at all in long-lived
-   * processes — the byte form is what gets cleared.
+   * processes — the byte form is what gets cleared. On runtimes using native
+   * `node:crypto`, this also evicts the cached native `KeyObject` handle so it
+   * becomes eligible for garbage collection; native OpenSSL/BoringSSL key
+   * allocations cannot be deterministically zeroed from JavaScript.
    *
    * @group Implementation
    * @category Serialization
@@ -451,6 +454,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
       crypto.getRandomValues(keyBytes);
       // Pass 4: Zeros pattern (final state)
       keyBytes.fill(0);
+      nativeCrypto.clearKeyHandle?.(keyBytes);
       this.cleared = true;
     }
   }
@@ -476,7 +480,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    */
   publicKey(): Ed25519PublicKey {
     this.ensureNotCleared();
-    const bytes = ed25519.getPublicKey(this.signingKey.toUint8Array());
+    const bytes = nativeCrypto.ed25519.getPublicKey(this.signingKey.toUint8Array());
     return new Ed25519PublicKey(bytes);
   }
 
@@ -493,7 +497,7 @@ export class Ed25519PrivateKey extends Serializable implements PrivateKey {
    */
   signBytes(message: Uint8Array): Ed25519Signature {
     this.ensureNotCleared();
-    const signatureBytes = ed25519.sign(message, this.signingKey.toUint8Array());
+    const signatureBytes = nativeCrypto.ed25519.sign(message, this.signingKey.toUint8Array());
     return new Ed25519Signature(signatureBytes);
   }
 
