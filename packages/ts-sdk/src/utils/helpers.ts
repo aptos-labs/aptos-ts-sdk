@@ -212,7 +212,17 @@ export function base64UrlToBytes(base64Url: string): Uint8Array {
  * @group Implementation
  * @category Utils
  */
-export const convertAmountFromHumanReadableToOnChain = (value: number, decimal: number) => value * 10 ** decimal;
+export const convertAmountFromHumanReadableToOnChain = (value: number, decimal: number): number => {
+  if (!Number.isFinite(value) || !Number.isInteger(decimal) || decimal < 0) {
+    return value * 10 ** decimal;
+  }
+  // Shift the decimal point in the decimal representation instead of multiplying by 10^decimal in binary floating
+  // point, which is inexact (e.g. 0.29 * 10 ** 8 === 28999999.999999996). `Number#toString` returns the shortest
+  // decimal string that round-trips (possibly in exponent form such as "1e-7"), and parsing `<mantissa>e<exponent>`
+  // is correctly rounded, so e.g. 0.29 with 8 decimals gives exactly 29000000.
+  const [mantissa, exponent = "0"] = value.toString().split("e");
+  return Number(`${mantissa}e${Number(exponent) + decimal}`);
+};
 
 /**
  * Amount is represented in the smallest unit format on chain, this function converts

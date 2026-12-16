@@ -686,7 +686,7 @@ export async function getAccountNames(
         offset: options?.offset,
         order_by: options?.orderBy,
         where_condition: {
-          owner_address: { _eq: accountAddress.toString() },
+          owner_address: { _eq: AccountAddress.from(accountAddress).toStringLong() },
           expiration_timestamp: { _gte: expirationDate },
           ...(args.options?.where ?? {}),
         },
@@ -745,7 +745,7 @@ export async function getAccountDomains(
         offset: options?.offset,
         order_by: options?.orderBy,
         where_condition: {
-          owner_address: { _eq: accountAddress.toString() },
+          owner_address: { _eq: AccountAddress.from(accountAddress).toStringLong() },
           expiration_timestamp: { _gte: expirationDate },
           subdomain: { _eq: "" },
           ...(args.options?.where ?? {}),
@@ -804,7 +804,7 @@ export async function getAccountSubdomains(
         offset: options?.offset,
         order_by: options?.orderBy,
         where_condition: {
-          owner_address: { _eq: accountAddress.toString() },
+          owner_address: { _eq: AccountAddress.from(accountAddress).toStringLong() },
           subdomain: { _neq: "" },
           ...(args.options?.where ?? {}),
         },
