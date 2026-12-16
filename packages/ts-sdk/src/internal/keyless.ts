@@ -325,6 +325,14 @@ export async function deriveKeylessAccount(args: {
   const { verificationKey, maxExpHorizonSecs } = await getKeylessConfig({ aptosConfig });
 
   const proofPromise = getProof({ ...args, pepper, maxExpHorizonSecs });
+  if (proofFetchCallback) {
+    // The proof fetch runs in the background while the address lookup below is awaited, and nothing else
+    // observes the promise until the account is constructed. Mark it handled now so that a prover failure
+    // that settles first (or one that is orphaned because the lookup throws) is not reported as an
+    // unhandled rejection, which crashes Node by default. The rejection still reaches the account's
+    // `init`, which reports it to `proofFetchCallback` as `{ status: "Failed" }`.
+    proofPromise.catch(() => {});
+  }
   // If a callback is provided, pass in the proof as a promise to KeylessAccount.create.  This will make the proof be fetched in the
   // background and the callback will handle the outcome of the fetch.  This allows the developer to not have to block on the proof fetch
   // allowing for faster rendering of UX.

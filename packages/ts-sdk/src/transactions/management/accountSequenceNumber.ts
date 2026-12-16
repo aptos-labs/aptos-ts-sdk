@@ -4,8 +4,8 @@
  * Submit up to `maximumInFlight` transactions per account in parallel with a timeout of `sleepTime`
  * If local assumes `maximumInFlight` are in flight, determine the actual committed state from the network
  * If there are less than `maximumInFlight` due to some being committed, adjust the window
- * If `maximumInFlight` are in flight, wait `sleepTime` seconds before re-evaluating
- * If ever waiting more than `maxWaitTime` restart the sequence number to the current on-chain state
+ * If `maximumInFlight` are in flight, wait `sleepTime` milliseconds before re-evaluating
+ * If ever waiting more than `maxWaitTime` seconds restart the sequence number to the current on-chain state
  *
  * Assumptions:
  * Accounts are expected to be managed by a single AccountSequenceNumber and not used otherwise.
@@ -20,7 +20,8 @@
  * calls until it is complete.
  * This only manages the distribution of sequence numbers it does not help handle transaction
  * failures.
- * If a transaction fails, you should call synchronize and wait for timeouts.
+ * If a sequence number was handed out but its transaction was never submitted, call `releaseSequenceNumber`;
+ * if the submission failed, call `resync`. Either way the account does not stay stuck behind a gap.
  * @group Implementation
  * @category Transactions
  */
@@ -37,9 +38,9 @@ import { nowInSeconds, sleep } from "../../utils/helpers.js";
  *
  * @param aptosConfig - The configuration settings for Aptos.
  * @param account - The account associated with the sequence number.
- * @param maxWaitTime - The maximum time to wait for a transaction to commit.
+ * @param maxWaitTime - The maximum time, in seconds, to wait for a transaction to commit.
  * @param maximumInFlight - The maximum number of transactions that can be in flight at once.
- * @param sleepTime - The time to wait before retrying to get the sequence number.
+ * @param sleepTime - The time, in milliseconds, to wait before re-checking the on-chain sequence number.
  * @group Implementation
  * @category Transactions
  */
@@ -69,6 +70,13 @@ export class AccountSequenceNumber {
    */
   lock = false;
 
+  /**
+   * Lowest handed-out sequence number that may not have reached the chain, or `null`. When set, the next
+   * `nextSequenceNumber` call waits until the chain has caught up to it and restarts from the on-chain
+   * sequence number. See `releaseSequenceNumber` and `resync`.
+   */
+  private resyncFrom: bigint | null = null;
+
   maxWaitTime: number;
 
   maximumInFlight: number;
@@ -81,9 +89,10 @@ export class AccountSequenceNumber {
    *
    * @param aptosConfig - The configuration settings for Aptos.
    * @param account - The account associated with the Aptos transactions.
-   * @param maxWaitTime - The maximum time to wait for a transaction to be processed, in milliseconds.
+   * @param maxWaitTime - The maximum time to wait for in-flight transactions to commit before re-syncing with the
+   * on-chain sequence number, in seconds.
    * @param maximumInFlight - The maximum number of transactions that can be in flight at the same time.
-   * @param sleepTime - The time to sleep between transaction checks, in milliseconds.
+   * @param sleepTime - The time to sleep between on-chain sequence number checks, in milliseconds.
    * @group Implementation
    * @category Transactions
    */
@@ -106,6 +115,8 @@ export class AccountSequenceNumber {
    * This function ensures that the sequence number is updated and synchronized, handling potential delays in transaction commits.
    *
    * @returns {BigInt} The next available sequence number.
+   * @throws Rethrows any error from looking up the account on chain (for example a network failure); no
+   * sequence number is consumed in that case.
    * @group Implementation
    * @category Transactions
    */
@@ -115,36 +126,81 @@ export class AccountSequenceNumber {
     }
 
     this.lock = true;
-    let nextNumber = BigInt(0);
     try {
       if (this.lastUncommittedNumber === null || this.currentNumber === null) {
         await this.initialize();
+      } else if (this.resyncFrom !== null) {
+        await this.waitForChain(this.resyncFrom);
+        await this.initialize();
       }
+      this.resyncFrom = null;
 
       if (this.currentNumber! - this.lastUncommittedNumber! >= this.maximumInFlight) {
-        await this.update();
-
-        const startTime = nowInSeconds();
-        while (this.currentNumber! - this.lastUncommittedNumber! >= this.maximumInFlight) {
-          await sleep(this.sleepTime);
-          if (nowInSeconds() - startTime > this.maxWaitTime) {
-            console.warn(
-              `Waited over 30 seconds for a transaction to commit, re-syncing ${this.account.accountAddress.toString()}`,
-            );
-            await this.initialize();
-          } else {
-            await this.update();
-          }
-        }
+        await this.waitForChain(this.currentNumber! - BigInt(this.maximumInFlight) + BigInt(1));
       }
-      nextNumber = this.currentNumber!;
+      const nextNumber = this.currentNumber!;
       this.currentNumber! += BigInt(1);
-    } catch (e) {
-      console.error("error in getting next sequence number for this account", e);
+      return nextNumber;
     } finally {
       this.lock = false;
     }
-    return nextNumber;
+  }
+
+  /**
+   * Gives back a sequence number returned by `nextSequenceNumber` whose transaction was never submitted (for
+   * example because it could not be built).
+   *
+   * If it is the most recently handed-out number, the next `nextSequenceNumber` call reuses it. Otherwise later
+   * numbers are already in use, so this behaves like `resync`.
+   *
+   * @param sequenceNumber - The unused sequence number.
+   * @group Implementation
+   * @category Transactions
+   */
+  releaseSequenceNumber(sequenceNumber: bigint): void {
+    if (this.currentNumber !== null && this.currentNumber === sequenceNumber + BigInt(1)) {
+      this.currentNumber = sequenceNumber;
+      return;
+    }
+    this.resync(sequenceNumber);
+  }
+
+  /**
+   * Marks a handed-out sequence number whose submission failed, so it may or may not be on chain.
+   *
+   * The next `nextSequenceNumber` call waits until the on-chain sequence number reaches `sequenceNumber` (that is,
+   * every earlier transaction has committed, or `maxWaitTime` seconds have passed) and then continues from the
+   * on-chain sequence number instead of leaving a permanent gap.
+   *
+   * @param sequenceNumber - The sequence number whose submission failed.
+   * @group Implementation
+   * @category Transactions
+   */
+  resync(sequenceNumber: bigint): void {
+    if (this.currentNumber === null) return;
+    if (this.resyncFrom === null || sequenceNumber < this.resyncFrom) {
+      this.resyncFrom = sequenceNumber;
+    }
+  }
+
+  /**
+   * Polls the chain every `sleepTime` milliseconds until its sequence number reaches `target`, re-initializing from
+   * the on-chain state once `maxWaitTime` seconds have elapsed. Must be called while holding `lock`.
+   */
+  private async waitForChain(target: bigint): Promise<void> {
+    await this.update();
+    const startTime = nowInSeconds();
+    while (this.lastUncommittedNumber! < target) {
+      await sleep(this.sleepTime);
+      if (nowInSeconds() - startTime > this.maxWaitTime) {
+        console.warn(
+          `Waited over ${this.maxWaitTime} seconds for a transaction to commit, re-syncing ${this.account.accountAddress.toString()}`,
+        );
+        await this.initialize();
+        return;
+      }
+      await this.update();
+    }
   }
 
   /**
@@ -204,7 +260,7 @@ export class AccountSequenceNumber {
       while (this.lastUncommittedNumber !== this.currentNumber) {
         if (nowInSeconds() - startTime > this.maxWaitTime) {
           console.warn(
-            `Waited over 30 seconds for a transaction to commit, re-syncing ${this.account.accountAddress.toString()}`,
+            `Waited over ${this.maxWaitTime} seconds for a transaction to commit, re-syncing ${this.account.accountAddress.toString()}`,
           );
           await this.initialize();
         } else {

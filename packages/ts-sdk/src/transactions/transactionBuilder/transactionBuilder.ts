@@ -101,6 +101,7 @@ import {
 } from "../instances/transactionPayload.js";
 import { buildEncryptedPayload } from "./encryptPayload.js";
 import { isError } from "../../utils/typeChecks.js";
+import { AptosApiError } from "../../errors/index.js";
 
 /**
  * Builds a transaction payload based on the provided arguments and returns a transaction payload.
@@ -523,8 +524,13 @@ export async function generateRawTransaction(args: {
       try {
         // Check if main signer has been created on chain, if not assign sequence number 0
         return await getSequenceNumber();
-      } catch {
-        return 0;
+      } catch (err) {
+        // Only a missing account means sequence number 0; any other failure (network error, 5xx, rate
+        // limit) must surface instead of silently building a transaction with the wrong sequence number.
+        if (err instanceof AptosApiError && err.data?.error_code === "account_not_found") {
+          return 0;
+        }
+        throw err;
       }
     } else {
       return getSequenceNumber();
