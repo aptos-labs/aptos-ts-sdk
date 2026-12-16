@@ -17,6 +17,8 @@ import {
   Secp256k1PublicKey,
   MultiKey,
   MultiKeySignature,
+  MultiEd25519PublicKey,
+  MultiEd25519Signature,
 } from "../../core/crypto/index.js";
 import { AnyPublicKeyVariant } from "../../types/index.js";
 import { Ed25519PublicKey, Ed25519Signature } from "../../core/crypto/ed25519.js";
@@ -789,6 +791,11 @@ export async function generateSignedTransactionForSimulation(args: InputSimulate
       accountAuthenticator.public_key,
       accountAuthenticator.signature,
     );
+  } else if (accountAuthenticator instanceof AccountAuthenticatorMultiEd25519) {
+    transactionAuthenticator = new TransactionAuthenticatorMultiEd25519(
+      accountAuthenticator.public_key,
+      accountAuthenticator.signature,
+    );
   } else if (
     accountAuthenticator instanceof AccountAuthenticatorSingleKey ||
     accountAuthenticator instanceof AccountAuthenticatorMultiKey
@@ -853,6 +860,17 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
       );
     }
     return new AccountAuthenticatorSingleKey(accountPublicKey, new AnySignature(invalidSignature));
+  }
+
+  if (accountPublicKey instanceof MultiEd25519PublicKey) {
+    // Provide `threshold` (invalid) signatures with the matching bitmap so the authenticator is well-formed.
+    return new AccountAuthenticatorMultiEd25519(
+      accountPublicKey,
+      new MultiEd25519Signature({
+        signatures: Array.from({ length: accountPublicKey.threshold }, () => invalidSignature),
+        bitmap: Array.from({ length: accountPublicKey.threshold }, (_, i) => i),
+      }),
+    );
   }
 
   if (MultiKey.isInstance(accountPublicKey)) {

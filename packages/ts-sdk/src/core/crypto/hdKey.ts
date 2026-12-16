@@ -55,7 +55,7 @@ export const HARDENED_OFFSET = 0x80000000;
  * @category Serialization
  */
 export function isValidBIP44Path(path: string): boolean {
-  return APTOS_BIP44_REGEX.test(path);
+  return APTOS_BIP44_REGEX.test(path) && hasValidSegmentIndices(path);
 }
 
 /**
@@ -77,7 +77,25 @@ export function isValidBIP44Path(path: string): boolean {
  * @category Serialization
  */
 export function isValidHardenedPath(path: string): boolean {
-  return APTOS_HARDENED_REGEX.test(path);
+  return APTOS_HARDENED_REGEX.test(path) && hasValidSegmentIndices(path);
+}
+
+/**
+ * Checks that every segment of a derivation path is an index in `[0, 2^31)`.
+ *
+ * The regexes above only check the shape of the path, so without this check an index such as
+ * `4294967296'` would silently wrap modulo 2^32 during derivation (deriving the same key as `0'`),
+ * and `2147483648'` would overflow into a non-BIP-32 index.
+ *
+ * @param path - The derivation path string to validate (e.g. `m/44'/637'/0'/0'/0'`).
+ * @group Implementation
+ * @category Serialization
+ */
+function hasValidSegmentIndices(path: string): boolean {
+  return splitPath(path).every((segment) => {
+    const index = Number(segment);
+    return Number.isSafeInteger(index) && index >= 0 && index < HARDENED_OFFSET;
+  });
 }
 
 /**
@@ -104,6 +122,9 @@ export const deriveKey = (hashSeed: Uint8Array | string, data: Uint8Array | stri
  * @category Serialization
  */
 export const CKDPriv = ({ key, chainCode }: DerivedKeys, index: number): DerivedKeys => {
+  if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) {
+    throw new Error(`Invalid derivation index ${index}`);
+  }
   const buffer = new ArrayBuffer(4);
   new DataView(buffer).setUint32(0, index);
   const indexBytes = new Uint8Array(buffer);

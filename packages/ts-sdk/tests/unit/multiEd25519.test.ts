@@ -133,10 +133,12 @@ describe("MultiEd25519PublicKey", () => {
 
 describe("MultiEd25519PublicKey validation", () => {
   it("rejects too few or too many public keys", () => {
+    // aptos-core's `MultiEd25519PublicKey::new` accepts 1 to 32 keys, so 1-of-1 is valid.
     const pk = new Ed25519PublicKey(new Uint8Array(32).fill(1));
-    expect(() => new MultiEd25519PublicKey({ publicKeys: [pk], threshold: 1 })).toThrow(/between 2 and/);
+    expect(new MultiEd25519PublicKey({ publicKeys: [pk], threshold: 1 }).publicKeys).toHaveLength(1);
+    expect(() => new MultiEd25519PublicKey({ publicKeys: [], threshold: 1 })).toThrow(/between 1 and/);
     const tooMany = Array.from({ length: 33 }, () => new Ed25519PublicKey(new Uint8Array(32).fill(2)));
-    expect(() => new MultiEd25519PublicKey({ publicKeys: tooMany, threshold: 2 })).toThrow(/between 2 and/);
+    expect(() => new MultiEd25519PublicKey({ publicKeys: tooMany, threshold: 2 })).toThrow(/between 1 and/);
   });
 
   it("rejects invalid threshold values", () => {
@@ -221,15 +223,13 @@ describe("MultiEd25519Signature", () => {
     expect(() => new MultiEd25519Signature({ signatures, bitmap: [0] })).toThrow(/cannot be greater than/);
   });
 
-  it("verifySignature throws when bitmap and signature counts mismatch", () => {
+  it("verifySignature returns false when bitmap and signature counts mismatch", () => {
     const pks = multiEd25519PkTestObject.public_keys.map((hex) => new Ed25519PublicKey(hex));
     const multiPub = new MultiEd25519PublicKey({ publicKeys: pks, threshold: 2 });
     const sig = new MultiEd25519Signature({
       signatures: [new Ed25519Signature(new Uint8Array(64))],
       bitmap: [0, 1],
     });
-    expect(() => multiPub.verifySignature({ message: "0x00", signature: sig })).toThrow(
-      /Bitmap and signatures length mismatch/,
-    );
+    expect(multiPub.verifySignature({ message: "0x00", signature: sig })).toBe(false);
   });
 });
