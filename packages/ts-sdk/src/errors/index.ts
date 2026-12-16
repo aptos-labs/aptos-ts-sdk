@@ -1,7 +1,7 @@
 import { AptosApiType } from "../utils/const.js";
 import { getErrorMessage } from "../utils/helpers.js";
 import { AptosRequest, AptosResponse } from "../types/index.js";
-import { redactRequestForError } from "../client/credentials.js";
+import { requestForError } from "../client/credentials.js";
 
 export enum KeylessErrorCategory {
   API_ERROR,
@@ -361,7 +361,7 @@ type AptosApiErrorOpts = {
  * @param status - The HTTP response status code (e.g., 400).
  * @param statusText - The message associated with the response status.
  * @param data - The response data returned from the API.
- * @param request - The AptosRequest that triggered the error, with credentials redacted (see `request`).
+ * @param request - The AptosRequest that triggered the error, without `overrides` or `body` (see `request`).
  *
  * SECURITY: `Error.message` is sanitized for `AptosApiType.PEPPER` and
  * `AptosApiType.PROVER` so that response bodies (which can contain JWT claims
@@ -394,11 +394,8 @@ export class AptosApiError extends Error {
   /**
    * The request that triggered the error, kept for debugging.
    *
-   * SECURITY: This is a redacted copy, so the error can be logged or serialized without leaking secrets.
-   * `overrides.API_KEY`, `overrides.AUTH_TOKEN` and credential headers in `overrides.HEADERS` (`Authorization`,
-   * `Proxy-Authorization`, `Cookie`, `x-api-key`) are replaced with `"[REDACTED]"`, and for
-   * `AptosApiType.PEPPER` and `AptosApiType.PROVER` the `body` (which holds the JWT, pepper and ephemeral key
-   * blinder) is removed. Method, URL, path and params are kept as sent.
+   * SECURITY: `overrides` (API key, auth token, headers) and `body` are not kept, so the error can be logged or
+   * serialized without leaking secrets. Method, URL, path, params and the other request settings are kept.
    */
   readonly request: AptosRequest;
 
@@ -420,7 +417,7 @@ export class AptosApiError extends Error {
     this.status = aptosResponse.status;
     this.statusText = aptosResponse.statusText;
     this.data = aptosResponse.data;
-    this.request = redactRequestForError(aptosRequest, apiType);
+    this.request = requestForError(aptosRequest);
   }
 }
 

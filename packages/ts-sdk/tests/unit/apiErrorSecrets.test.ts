@@ -64,7 +64,7 @@ function expectNoSecret(error: AptosApiError, secrets: string[]) {
   }
 }
 
-describe("AptosApiError redaction", () => {
+describe("AptosApiError does not keep secrets", () => {
   it("does not expose the fullnode API key", async () => {
     const error = await captureError(
       AptosApiType.FULLNODE,
@@ -74,10 +74,10 @@ describe("AptosApiError redaction", () => {
     );
 
     expectNoSecret(error, ["SECRET_API_KEY"]);
-    expect(error.request.overrides?.API_KEY).toBe("[REDACTED]");
+    expect(error.request.overrides).toBeUndefined();
   });
 
-  it("does not expose auth tokens or credential headers, and keeps other request details", async () => {
+  it("drops overrides and body, and keeps other request details", async () => {
     const error = await captureError(AptosApiType.FAUCET, NODE_URL, {
       method: "POST",
       path: "fund",
@@ -109,19 +109,7 @@ describe("AptosApiError redaction", () => {
       method: "POST",
       path: "fund",
       params: { amount: 100 },
-      body: { address: "0x1" },
       originMethod: "fundAccount",
-      overrides: {
-        AUTH_TOKEN: "[REDACTED]",
-        WITH_CREDENTIALS: true,
-        HEADERS: {
-          Authorization: "[REDACTED]",
-          "Proxy-Authorization": "[REDACTED]",
-          cookie: "[REDACTED]",
-          "X-API-KEY": "[REDACTED]",
-          "x-custom": "visible",
-        },
-      },
     });
   });
 
@@ -164,7 +152,7 @@ describe("AptosApiError redaction", () => {
     expect(body).toEqual({ jwt_b64: "SECRET_JWT" });
   });
 
-  it("redacts the request on an error from the archival retry", async () => {
+  it("does not keep secrets on an error from the archival retry", async () => {
     const archivalUrl = "https://api.testnet.aptoslabs.com/archive/v1";
     const config = new AptosConfig({
       network: Network.TESTNET,

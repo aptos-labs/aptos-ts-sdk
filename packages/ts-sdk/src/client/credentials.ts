@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { AptosRequest } from "../types/index.js";
-import { AptosApiType } from "../utils/const.js";
 
 /**
  * Request headers that carry credentials. `request()` turns `API_KEY` / `AUTH_TOKEN` into `Authorization`;
@@ -14,12 +13,6 @@ const CREDENTIAL_HEADERS: ReadonlySet<string> = new Set([
   "cookie",
   "x-api-key",
 ]);
-
-/** API types whose request bodies carry keyless secrets (JWT, pepper, ephemeral key blinder). */
-const SENSITIVE_REQUEST_BODY_API_TYPES: ReadonlySet<AptosApiType> = new Set([AptosApiType.PEPPER, AptosApiType.PROVER]);
-
-/** Placeholder stored in place of a credential, so an error still shows that one was set. */
-const REDACTED = "[REDACTED]";
 
 function isCredentialHeader(name: string): boolean {
   return CREDENTIAL_HEADERS.has(name.toLowerCase());
@@ -51,37 +44,12 @@ export function withoutCredentials(overrides: AptosRequest["overrides"]): AptosR
   };
 }
 
-function redactOverrides(overrides: AptosRequest["overrides"]): AptosRequest["overrides"] {
-  if (!overrides) {
-    return overrides;
-  }
-  const redacted = { ...overrides };
-  if (redacted.API_KEY !== undefined) {
-    redacted.API_KEY = REDACTED;
-  }
-  if (redacted.AUTH_TOKEN !== undefined) {
-    redacted.AUTH_TOKEN = REDACTED;
-  }
-  if (redacted.HEADERS) {
-    redacted.HEADERS = Object.fromEntries(
-      Object.entries(redacted.HEADERS).map(([name, value]) => [name, isCredentialHeader(name) ? REDACTED : value]),
-    );
-  }
-  return redacted;
-}
-
 /**
- * Returns a copy of the request that is safe to keep on an error, which may be logged, serialized or sent to a
- * crash reporter: credentials in the overrides are replaced with a placeholder, and the body is dropped for
- * services whose bodies carry keyless secrets. Method, URL, path, params and other settings are kept.
+ * Returns the parts of a request that are safe to keep on an error, which may be logged, serialized or sent to a
+ * crash reporter. `overrides` (API key, auth token, headers) and `body` (which can hold keyless secrets such as
+ * the JWT and pepper) are dropped.
  */
-export function redactRequestForError(request: AptosRequest, apiType: AptosApiType): AptosRequest {
-  const redacted: AptosRequest = { ...request, overrides: redactOverrides(request.overrides) };
-  if (redacted.overrides === undefined) {
-    delete redacted.overrides;
-  }
-  if (SENSITIVE_REQUEST_BODY_API_TYPES.has(apiType)) {
-    delete redacted.body;
-  }
-  return redacted;
+export function requestForError(request: AptosRequest): AptosRequest {
+  const { overrides, body, ...rest } = request;
+  return rest;
 }

@@ -1,5 +1,7 @@
 import {
   AptosConfig,
+  ClientRequest,
+  ClientResponse,
   LedgerInfo,
   MoveModuleBytecode,
   MoveResource,
@@ -10,7 +12,17 @@ import {
 } from "../../../src/index.js";
 import { getAptosClient } from "../helper.js";
 
+// Records the overrides each request is sent with, then fails the request.
+let sentOverrides: ClientRequest<any>["overrides"];
+const recordingClient = {
+  provider: async <Req, Res>(request: ClientRequest<Req>): Promise<ClientResponse<Res>> => {
+    sentOverrides = request.overrides;
+    return { status: 500, statusText: "Internal Server Error", data: { message: "test" } as Res, headers: {} };
+  },
+};
+
 const partialConfig = new AptosConfig({
+  client: recordingClient,
   clientConfig: {
     HEADERS: { clientConfig: "clientConfig-header" },
     API_KEY: "api-key",
@@ -22,8 +34,7 @@ const partialConfig = new AptosConfig({
 const { config: aptosConfig } = getAptosClient(partialConfig);
 
 function expectFullnodeHeaders(overrides: any) {
-  // The API key is sent, but AptosApiError redacts it from the request it exposes.
-  expect(overrides.API_KEY).toEqual("[REDACTED]");
+  expect(overrides.API_KEY).toEqual("api-key");
   expect(overrides.HEADERS).toHaveProperty("clientConfig");
   expect(overrides.HEADERS.clientConfig).toEqual("clientConfig-header");
   expect(overrides.HEADERS).toHaveProperty("fullnodeHeader");
@@ -34,9 +45,7 @@ function expectFullnodeHeaders(overrides: any) {
   expect(overrides.HEADERS).not.toHaveProperty("indexerHeader");
 }
 
-// All tests are expected to catch becuase server call will fail
-// due to a fake API_KEY. But that is ok because we just want
-// to test the config we set
+// The recording client fails every request; we only check the overrides it was sent with.
 describe("get request", () => {
   describe("fullnode", () => {
     test("it sets correct headers on getAptosFullNode request", async () => {
@@ -47,7 +56,8 @@ describe("get request", () => {
           path: "",
         });
       } catch (e: any) {
-        expectFullnodeHeaders(e.request.overrides);
+        expect(e.request.overrides).toBeUndefined();
+        expectFullnodeHeaders(sentOverrides);
       }
     });
 
@@ -60,7 +70,8 @@ describe("get request", () => {
           params: { limit: 1 },
         });
       } catch (e: any) {
-        expectFullnodeHeaders(e.request.overrides);
+        expect(e.request.overrides).toBeUndefined();
+        expectFullnodeHeaders(sentOverrides);
       }
     });
 
@@ -73,7 +84,8 @@ describe("get request", () => {
           params: { limit: 1 },
         });
       } catch (e: any) {
-        expectFullnodeHeaders(e.request.overrides);
+        expect(e.request.overrides).toBeUndefined();
+        expectFullnodeHeaders(sentOverrides);
       }
     });
 
@@ -86,7 +98,8 @@ describe("get request", () => {
           params: { limit: 1 },
         });
       } catch (e: any) {
-        expectFullnodeHeaders(e.request.overrides);
+        expect(e.request.overrides).toBeUndefined();
+        expectFullnodeHeaders(sentOverrides);
       }
     });
   });
