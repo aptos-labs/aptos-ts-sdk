@@ -177,4 +177,22 @@ describe("paginateWithCursor", () => {
     }
     expect(params).toEqual({ limit: 2, ledger_version: 9 });
   });
+
+  it("handles limit <= 0, NaN limit, and empty x-aptos-cursor without looping or mis-slicing", async () => {
+    const mock = createMockClient();
+    expect(await getResources({ aptosConfig: mock.config, accountAddress: "0x1", options: { limit: 0 } })).toEqual([]);
+    expect(await getResources({ aptosConfig: mock.config, accountAddress: "0x1", options: { limit: -1 } })).toEqual([]);
+    expect(mock.requests).toHaveLength(0);
+
+    // Empty x-aptos-cursor header terminates pagination instead of looping forever.
+    mock.enqueue({ data: [{ type: "0x1::m::R0", data: {} }], headers: { "x-aptos-cursor": "" } });
+    const rows = await getResources({
+      aptosConfig: mock.config,
+      accountAddress: "0x1",
+      options: { limit: Number.NaN },
+    });
+    expect(types(rows)).toEqual(["0x1::m::R0"]);
+    expect(mock.requests).toHaveLength(1);
+    expect((mock.requests[0]?.params as Params | undefined)?.limit).toBeUndefined();
+  });
 });

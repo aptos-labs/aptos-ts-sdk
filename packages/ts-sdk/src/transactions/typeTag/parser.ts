@@ -443,8 +443,11 @@ function parseTypeTagInner(
       // Validate struct address
       let address: AccountAddress;
       try {
-        // Like aptos-core's `AccountAddress::from_hex_literal`, accept short addresses such as `0xcafe`.
-        address = AccountAddress.fromString(structParts[0], { maxMissingChars: 63 });
+        // Like aptos-core's `AccountAddress::from_hex_literal`, accept short 0x-prefixed addresses such as `0xcafe`.
+        address = AccountAddress.fromString(
+          structParts[0],
+          structParts[0].startsWith("0x") ? { maxMissingChars: 63 } : undefined,
+        );
       } catch {
         throw new TypeTagParserError(str, TypeTagParserErrorType.InvalidAddress);
       }

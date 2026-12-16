@@ -102,9 +102,10 @@ export class AccountAddress extends Serializable implements TransactionArgument 
         AddressInvalidReason.INCORRECT_NUMBER_OF_BYTES,
       );
     }
-    // Copy so that later mutation of the caller's buffer cannot change this address
-    // (important for shared constants such as `AccountAddress.ONE`).
-    this.data = input.slice();
+    // Copy into a plain Uint8Array so later mutation of the caller's buffer (including Node.js
+    // Buffers, whose `.slice()` returns a shared view) cannot change this address (important for
+    // shared constants such as `AccountAddress.ONE`).
+    this.data = new Uint8Array(input);
   }
 
   /**
@@ -220,7 +221,7 @@ export class AccountAddress extends Serializable implements TransactionArgument 
    * @category Serialization
    */
   toUint8Array(): Uint8Array {
-    return this.data.slice();
+    return new Uint8Array(this.data);
   }
 
   /**

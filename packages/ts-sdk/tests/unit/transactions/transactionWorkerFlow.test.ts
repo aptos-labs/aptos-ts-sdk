@@ -307,4 +307,29 @@ describe("TransactionManagement.forSingleAccount", () => {
     expect(workers[0]).not.toBe(workers[1]);
     expect(submitted).toEqual([0n, 0n]);
   });
+
+  it("does not turn throwing management listeners into unhandled rejections", async () => {
+    const { mock } = mockNode();
+    const management = new TransactionManagement(mock.config);
+    const events = collectEvents(management);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      management.on(TransactionWorkerEventsEnum.TransactionSent, () => {
+        throw new Error("boom in management listener");
+      });
+      management.forSingleAccount({ sender: Account.generate(), data: [payload(1)], options });
+      workers.push(management.transactionWorker);
+
+      await vi.waitFor(() => expect(events.finished).toHaveLength(1));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      expect(events.executed).toHaveLength(1);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });

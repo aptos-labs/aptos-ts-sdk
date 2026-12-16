@@ -205,6 +205,28 @@ describe("AccountSequenceNumber", () => {
       await expect(asn.nextSequenceNumber()).resolves.toBe(6n);
       expect(asn.currentNumber).toBe(7n);
     });
+
+    it("does not lose a concurrent resync triggered while waiting for an earlier resync", async () => {
+      mockedGetInfo.mockResolvedValueOnce(accountInfo("5"));
+      const asn = makeAsn(account, { sleepTime: 1 });
+      await asn.nextSequenceNumber(); // 5
+      await asn.nextSequenceNumber(); // 6
+      await asn.nextSequenceNumber(); // 7
+
+      // Trigger an initial resync for 6, then trigger another resync for 7 while the first waitForChain is awaiting.
+      asn.resync(6n);
+      mockedGetInfo
+        .mockImplementationOnce(async () => {
+          asn.resync(7n);
+          return accountInfo("6");
+        })
+        .mockResolvedValueOnce(accountInfo("6")) // initialize after first waitForChain(6n)
+        .mockResolvedValueOnce(accountInfo("7")) // waitForChain(7n) for the concurrent resync
+        .mockResolvedValueOnce(accountInfo("7")); // initialize after waitForChain(7n)
+
+      await expect(asn.nextSequenceNumber()).resolves.toBe(7n);
+      expect(asn.currentNumber).toBe(8n);
+    });
   });
 
   describe("synchronize", () => {

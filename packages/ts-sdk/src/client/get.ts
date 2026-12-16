@@ -181,7 +181,7 @@ export async function paginateWithCursor<Req extends Record<string, any>, Res ex
      * @group Implementation
      * @category Client
      */
-    cursor = response.headers["x-aptos-cursor"];
+    cursor = response.headers["x-aptos-cursor"] || undefined;
     // Now that we have the cursor (if any), we remove the headers before
     // adding these to the output of this function.
     delete response.headers;
@@ -208,7 +208,14 @@ export async function paginateWithObfuscatedCursor<Req extends Record<string, an
   let out: Res = [] as unknown as Res;
   // Copy so the caller's params object is never mutated between pages.
   const requestParams: Record<string, any> = { ...options.params };
-  const totalLimit = typeof requestParams.limit === "number" ? requestParams.limit : undefined;
+  const totalLimit =
+    typeof requestParams.limit === "number" && Number.isFinite(requestParams.limit) ? requestParams.limit : undefined;
+  if (totalLimit !== undefined && totalLimit <= 0) {
+    return out;
+  }
+  if (typeof requestParams.limit === "number" && !Number.isFinite(requestParams.limit)) {
+    delete requestParams.limit;
+  }
   let cursor: string | undefined;
   do {
     const { response, cursor: newCursor } = await getPageWithObfuscatedCursor<Req, Res>({
@@ -278,6 +285,6 @@ export async function getPageWithObfuscatedCursor<Req extends Record<string, any
    * should not need to "care" what it represents but just use it
    * to query the next chunk of data.
    */
-  const cursor = response.headers["x-aptos-cursor"] ?? undefined;
+  const cursor = response.headers["x-aptos-cursor"] || undefined;
   return { response, cursor };
 }

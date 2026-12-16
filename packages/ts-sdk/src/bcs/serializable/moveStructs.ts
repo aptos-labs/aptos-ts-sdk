@@ -870,10 +870,13 @@ export class MoveOption<T extends Serializable & EntryFunctionArgument>
     deserializer: Deserializer,
     cls: Deserializable<U>,
   ): MoveOption<U> {
-    const vector = MoveVector.deserialize(deserializer, cls);
-    if (vector.values.length > 1) {
-      throw new Error(`Invalid MoveOption: expected 0 or 1 elements, got ${vector.values.length}`);
+    const length = deserializer.deserializeUleb128AsU32();
+    if (length > 1) {
+      throw new Error(`Invalid MoveOption: expected 0 or 1 elements, got ${length}`);
     }
-    return new MoveOption(vector.values[0]);
+    if (length === 0) {
+      return new MoveOption<U>(undefined);
+    }
+    return new MoveOption<U>(cls.deserialize(deserializer));
   }
 }

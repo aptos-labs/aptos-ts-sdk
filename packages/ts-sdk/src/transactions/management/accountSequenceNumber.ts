@@ -128,12 +128,20 @@ export class AccountSequenceNumber {
     this.lock = true;
     try {
       if (this.lastUncommittedNumber === null || this.currentNumber === null) {
-        await this.initialize();
-      } else if (this.resyncFrom !== null) {
-        await this.waitForChain(this.resyncFrom);
+        this.resyncFrom = null;
         await this.initialize();
       }
-      this.resyncFrom = null;
+      while (this.resyncFrom !== null) {
+        const target = this.resyncFrom;
+        this.resyncFrom = null;
+        try {
+          await this.waitForChain(target);
+          await this.initialize();
+        } catch (error) {
+          this.resync(target);
+          throw error;
+        }
+      }
 
       if (this.currentNumber! - this.lastUncommittedNumber! >= this.maximumInFlight) {
         await this.waitForChain(this.currentNumber! - BigInt(this.maximumInFlight) + BigInt(1));

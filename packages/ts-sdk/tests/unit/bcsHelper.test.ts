@@ -727,6 +727,13 @@ describe("Tests for the Serializable class", () => {
       expect(() => MoveOption.deserialize(new Deserializer(new Uint8Array([2, 5, 6])), U8)).toThrow(
         "Invalid MoveOption: expected 0 or 1 elements, got 2",
       );
+      // Rejects length > 1 before attempting to read any elements (no truncation error or DoS loop).
+      expect(() => MoveOption.deserialize(new Deserializer(new Uint8Array([2])), U8)).toThrow(
+        "Invalid MoveOption: expected 0 or 1 elements, got 2",
+      );
+      expect(() =>
+        MoveOption.deserialize(new Deserializer(new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x07])), U8),
+      ).toThrow("Invalid MoveOption: expected 0 or 1 elements, got 2147483647");
     });
   });
 

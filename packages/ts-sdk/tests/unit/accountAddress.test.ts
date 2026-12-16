@@ -440,5 +440,16 @@ describe("AccountAddress serialization and deserialization", () => {
     const address = new AccountAddress(input);
     input[31] = 3;
     expect(address.toString()).toEqual("0x2");
+
+    // Node.js Buffers override `.slice()` to return a shared view; AccountAddress must still copy.
+    const buf = Buffer.alloc(32);
+    buf[31] = 4;
+    const fromBuf = new AccountAddress(buf);
+    buf[31] = 5;
+    expect(fromBuf.toString()).toEqual("0x4");
+    const fromBufOut = fromBuf.toUint8Array();
+    fromBufOut[31] = 6;
+    expect(fromBuf.toString()).toEqual("0x4");
+    expect(Buffer.isBuffer(fromBufOut)).toBe(false);
   });
 });

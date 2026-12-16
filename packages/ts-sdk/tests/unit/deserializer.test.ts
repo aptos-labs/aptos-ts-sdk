@@ -379,5 +379,10 @@ describe("BCS Deserializer", () => {
     }
     // Valid multi-byte UTF-8 still decodes.
     expect(new Deserializer(new Uint8Array([4, 0xf0, 0x9f, 0x98, 0x80])).deserializeStr()).toEqual("\u{1F600}");
+
+    // Leading UTF-8 BOM (U+FEFF) is preserved rather than stripped.
+    const bomSerializer = new Serializer();
+    bomSerializer.serializeStr("\uFEFFhello");
+    expect(new Deserializer(bomSerializer.toUint8Array()).deserializeStr()).toEqual("\uFEFFhello");
   });
 });
