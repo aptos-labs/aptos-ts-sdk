@@ -18,6 +18,20 @@ import {
 export type PrivateKeyInput = Ed25519PrivateKey | Secp256k1PrivateKey | SlhDsaSha2128sPrivateKey;
 
 /**
+ * The `AnySignature` variant each `AnyPublicKey` variant verifies, as paired in
+ * aptos-core's `AnySignature::verify` (`types/src/transaction/authenticator.rs`).
+ * Any other pairing is rejected on chain.
+ */
+const SIGNATURE_VARIANT_FOR_PUBLIC_KEY: Record<AnyPublicKeyVariant, AnySignatureVariant> = {
+  [AnyPublicKeyVariant.Ed25519]: AnySignatureVariant.Ed25519,
+  [AnyPublicKeyVariant.Secp256k1]: AnySignatureVariant.Secp256k1,
+  [AnyPublicKeyVariant.Secp256r1]: AnySignatureVariant.WebAuthn,
+  [AnyPublicKeyVariant.Keyless]: AnySignatureVariant.Keyless,
+  [AnyPublicKeyVariant.FederatedKeyless]: AnySignatureVariant.Keyless,
+  [AnyPublicKeyVariant.SlhDsaSha2_128s]: AnySignatureVariant.SlhDsaSha2_128s,
+};
+
+/**
  * Represents any public key supported by Aptos.
  *
  * Since [AIP-55](https://github.com/aptos-foundation/AIPs/pull/263) Aptos supports
@@ -86,7 +100,9 @@ export class AnyPublicKey extends AccountPublicKey {
    * @param args - The arguments for signature verification.
    * @param args.message - The message that was signed.
    * @param args.signature - The signature to verify, which must be an instance of AnySignature.
-   * @returns A boolean indicating whether the signature is valid for the given message.
+   * @returns A boolean indicating whether the signature is valid for the given message. Returns `false`
+   * when the signature is not an `AnySignature` or its variant does not pair with this key's variant
+   * (e.g. a Secp256k1 signature for an Ed25519 key; Secp256r1 keys only accept WebAuthn signatures).
    * @group Implementation
    * @category Serialization
    */
@@ -94,6 +110,9 @@ export class AnyPublicKey extends AccountPublicKey {
     const { message, signature } = args;
     if (this.variant === AnyPublicKeyVariant.Keyless || this.variant === AnyPublicKeyVariant.FederatedKeyless) {
       throw new Error("Use verifySignatureAsync to verify Keyless signatures");
+    }
+    if (!this.isMatchingSignature(signature)) {
+      return false;
     }
     return this.publicKey.verifySignature({
       message,
@@ -125,10 +144,25 @@ export class AnyPublicKey extends AccountPublicKey {
       }
       return false;
     }
+    if (!this.isMatchingSignature(args.signature)) {
+      if (args.options?.throwErrorWithReason) {
+        throw new Error(
+          `Signature variant ${args.signature.variant} cannot be verified by a public key of variant ${this.variant}`,
+        );
+      }
+      return false;
+    }
     return await this.publicKey.verifySignatureAsync({
       ...args,
       signature: args.signature.signature,
     });
+  }
+
+  /**
+   * Whether `signature` is an `AnySignature` whose variant pairs with this key's variant on chain.
+   */
+  private isMatchingSignature(signature: Signature): boolean {
+    return signature instanceof AnySignature && signature.variant === SIGNATURE_VARIANT_FOR_PUBLIC_KEY[this.variant];
   }
 
   /**
@@ -286,7 +320,7 @@ export class AnySignature extends Signature {
    * @group Implementation
    * @category Serialization
    */
-  private readonly variant: AnySignatureVariant;
+  public readonly variant: AnySignatureVariant;
 
   // region Constructors
 
