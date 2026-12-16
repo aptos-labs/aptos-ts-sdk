@@ -4,6 +4,7 @@
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { ParsingError, ParsingResult } from "./common.js";
 import { HexInput } from "../types/index.js";
+import { isUint8Array } from "../utils/typeChecks.js";
 
 /**
  * Provides reasons for parsing failures related to hexadecimal values.
@@ -146,7 +147,7 @@ export class Hex {
    * @category Serialization
    */
   static fromHexInput(hexInput: HexInput): Hex {
-    if (hexInput instanceof Uint8Array) return new Hex(hexInput);
+    if (isUint8Array(hexInput)) return new Hex(hexInput);
     return Hex.fromHexString(hexInput);
   }
 
@@ -157,7 +158,7 @@ export class Hex {
    * @returns A Uint8Array created from the provided hexInput.
    */
   static hexInputToUint8Array(hexInput: HexInput): Uint8Array {
-    if (hexInput instanceof Uint8Array) return hexInput;
+    if (isUint8Array(hexInput)) return hexInput;
     return Hex.fromHexString(hexInput).toUint8Array();
   }
 

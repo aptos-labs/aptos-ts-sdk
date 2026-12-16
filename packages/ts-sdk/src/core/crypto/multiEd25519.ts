@@ -8,6 +8,7 @@ import { AuthenticationKey } from "../authenticationKey.js";
 import { Ed25519PublicKey, Ed25519Signature } from "./ed25519.js";
 import { AbstractMultiKey } from "./multiKey.js";
 import { Signature } from "./signature.js";
+import { isUint8Array } from "../../utils/typeChecks.js";
 
 /**
  * Represents the public key of a K-of-N Ed25519 multi-sig transaction.
@@ -324,7 +325,7 @@ export class MultiEd25519Signature extends Signature {
     }
     this.signatures = signatures;
 
-    if (!(bitmap instanceof Uint8Array)) {
+    if (!isUint8Array(bitmap)) {
       this.bitmap = MultiEd25519Signature.createBitmap({ bits: bitmap });
     } else if (bitmap.length !== MultiEd25519Signature.BITMAP_LEN) {
       throw new Error(`"bitmap" length should be ${MultiEd25519Signature.BITMAP_LEN}`);

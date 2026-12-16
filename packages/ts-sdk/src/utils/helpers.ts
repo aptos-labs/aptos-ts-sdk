@@ -5,6 +5,7 @@ import { MoveFunctionId, MoveStructId } from "../types/index.js";
 import { AccountAddress } from "../core/accountAddress.js";
 import { createObjectAddress } from "../core/account/utils/address.js";
 import { TEXT_ENCODER } from "./const.js";
+import { isError } from "./typeChecks.js";
 
 /**
  * Maximum bigint value that can be losslessly converted to a JS `number`.
@@ -114,7 +115,7 @@ export async function sleep(timeMs: number): Promise<void> {
  * @category Utils
  */
 export function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return isError(error) ? error.message : String(error);
 }
 
 /**

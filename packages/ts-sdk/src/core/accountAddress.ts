@@ -7,6 +7,7 @@ import { Deserializer } from "../bcs/deserializer.js";
 import { ParsingError, ParsingResult } from "./common.js";
 import { TransactionArgument } from "../transactions/instances/transactionArgument.js";
 import { HexInput, ScriptTransactionArgumentVariants } from "../types/index.js";
+import { isUint8Array } from "../utils/typeChecks.js";
 
 /**
  * Provides reasons for an address was invalid.
@@ -453,7 +454,7 @@ Received ${input}`,
     if (typeof input === "string") {
       return AccountAddress.fromString(input, { maxMissingChars });
     }
-    if (input instanceof Uint8Array) {
+    if (isUint8Array(input)) {
       return new AccountAddress(input);
     }
     return input;
@@ -470,7 +471,7 @@ Received ${input}`,
     if (typeof input === "string") {
       return AccountAddress.fromStringStrict(input);
     }
-    if (input instanceof Uint8Array) {
+    if (isUint8Array(input)) {
       return new AccountAddress(input);
     }
     return input;

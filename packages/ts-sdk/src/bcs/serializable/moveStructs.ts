@@ -9,6 +9,7 @@ import { Hex } from "../../core/hex.js";
 import { AccountAddress, AccountAddressInput } from "../../core/accountAddress.js";
 import { EntryFunctionArgument, TransactionArgument } from "../../transactions/instances/transactionArgument.js";
 import { TEXT_ENCODER } from "../../utils/const.js";
+import { isUint8Array } from "../../utils/typeChecks.js";
 
 /**
  * This class is the Aptos Typescript SDK representation of a Move `vector<T>`,
@@ -134,7 +135,7 @@ export class MoveVector<T extends Serializable & EntryFunctionArgument>
     } else if (typeof values === "string") {
       const hex = Hex.fromHexInput(values);
       numbers = Array.from(hex.toUint8Array());
-    } else if (values instanceof Uint8Array) {
+    } else if (isUint8Array(values)) {
       numbers = Array.from(values);
     } else {
       throw new Error("Invalid input type, must be an number[], Uint8Array, or hex string");

@@ -98,6 +98,7 @@ import {
   TransactionInnerPayloadV1,
 } from "../instances/transactionPayload.js";
 import { buildEncryptedPayload } from "./encryptPayload.js";
+import { isError } from "../../utils/typeChecks.js";
 
 /**
  * Builds a transaction payload based on the provided arguments and returns a transaction payload.
@@ -428,7 +429,7 @@ function generateTransactionPayloadScript(args: InputScriptData): TransactionPay
     try {
       converted = convertArgument("script", instantiatedAbi, arg, index, typeArguments);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith("Struct/enum arguments require async conversion.")) {
+      if (isError(error) && error.message.startsWith("Struct/enum arguments require async conversion.")) {
         throw new Error(
           `Script custom struct/enum arguments must be passed as Serialized containing the BCS-encoded bytes. ` +
             `Type: '${parameterTypes[index].toString()}', position: ${index}`,

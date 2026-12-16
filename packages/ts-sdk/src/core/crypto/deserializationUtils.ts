@@ -9,6 +9,7 @@ import { PublicKey } from "./publicKey.js";
 import { Signature } from "./signature.js";
 import { Deserializer } from "../../bcs/deserializer.js";
 import { HexInput } from "../../types/index.js";
+import { isError } from "../../utils/typeChecks.js";
 
 const MULTIPLE_DESERIALIZATIONS_ERROR_MSG = "Multiple possible deserializations found";
 
@@ -42,7 +43,7 @@ export function deserializePublicKey(publicKey: HexInput): PublicKey {
       }
       result = key;
     } catch (error) {
-      if (error instanceof Error && error.message.includes(MULTIPLE_DESERIALIZATIONS_ERROR_MSG)) {
+      if (isError(error) && error.message.includes(MULTIPLE_DESERIALIZATIONS_ERROR_MSG)) {
         throw error;
       }
     }
@@ -84,7 +85,7 @@ export function deserializeSignature(signature: HexInput): Signature {
       }
       result = sig;
     } catch (error) {
-      if (error instanceof Error && error.message.includes(MULTIPLE_DESERIALIZATIONS_ERROR_MSG)) {
+      if (isError(error) && error.message.includes(MULTIPLE_DESERIALIZATIONS_ERROR_MSG)) {
         throw error;
       }
     }
