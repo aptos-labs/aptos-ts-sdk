@@ -30,7 +30,7 @@ const ledgerInfoFixture = (): LedgerInfo => ({
 
 describe("internal/general (mocked client)", () => {
   beforeEach(() => {
-    // Ledger info is memoized by network; flush so each test starts clean.
+    // Ledger info is memoized per fullnode URL; flush so each test starts clean.
     clearMemoizeCache();
   });
 

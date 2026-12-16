@@ -20,7 +20,7 @@ import {
 import { GetChainTopUserTransactionsQuery, GetProcessorStatusQuery } from "../types/generated/operations.js";
 import { GetChainTopUserTransactions, GetProcessorStatus } from "../types/generated/queries.js";
 import { ProcessorType } from "../utils/const.js";
-import { memoizeAsync } from "../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../utils/memoize.js";
 
 /**
  * Cache TTL for ledger info in milliseconds (10 seconds).
@@ -40,7 +40,7 @@ const LEDGER_INFO_CACHE_TTL_MS = 10 * 1000;
  */
 export async function getLedgerInfo(args: { aptosConfig: AptosConfig }): Promise<LedgerInfo> {
   const { aptosConfig } = args;
-  const cacheKey = `ledger-info-${aptosConfig.network}`;
+  const cacheKey = endpointCacheKey("ledger-info", aptosConfig);
 
   return memoizeAsync(
     async () => {

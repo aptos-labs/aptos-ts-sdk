@@ -30,7 +30,7 @@ import {
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { u64ToNumberSafe } from "../../utils/helpers.js";
 import { getAptosFullNode } from "../../client/index.js";
-import { memoizeAsync } from "../../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
 import { AccountAddress, AccountAddressInput } from "../accountAddress.js";
 import { base64UrlEncode, base64UrlToBytes, nowInSeconds } from "../../utils/index.js";
 import { KeylessError, KeylessErrorType } from "../../errors/index.js";
@@ -1484,7 +1484,7 @@ export async function getKeylessConfig(args: {
         ]);
         return KeylessConfiguration.create(vk, config);
       },
-      `keyless-configuration-${aptosConfig.network}`,
+      endpointCacheKey("keyless-configuration", aptosConfig),
       1000 * 60 * 5, // 5 minutes
     )();
   } catch (error) {
@@ -1630,13 +1630,12 @@ export async function getKeylessJWKs(args: {
 }): Promise<Map<string, MoveJWK[]>> {
   const { aptosConfig, jwkAddr, options, useCache = true } = args;
 
-  // Generate a cache key based on network and address
-  const addrString = jwkAddr ? AccountAddress.from(jwkAddr).toString() : "0x1";
-  const cacheKey = `keyless-jwks-${aptosConfig.network}-${addrString}`;
-
   // If caching is enabled and we have a ledger version, don't use cache
   // (specific ledger versions should always fetch fresh data)
   if (useCache && !options?.ledgerVersion) {
+    // Key on the fullnode the JWKs are read from and the address they live at
+    const addrString = jwkAddr ? AccountAddress.from(jwkAddr).toString() : "0x1";
+    const cacheKey = endpointCacheKey("keyless-jwks", aptosConfig, [addrString]);
     return memoizeAsync(
       async () => fetchKeylessJWKsInternal({ aptosConfig, jwkAddr, options }),
       cacheKey,

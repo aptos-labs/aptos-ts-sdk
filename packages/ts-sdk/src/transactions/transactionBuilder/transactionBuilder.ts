@@ -86,7 +86,7 @@ import {
 } from "../types.js";
 import { convertArgument, fetchEntryFunctionAbi, fetchViewFunctionAbi, standardizeTypeTags } from "./remoteAbi.js";
 import { parseScriptAbi } from "./scriptAbi.js";
-import { memoizeAsync } from "../../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
 import { isScriptDataInput } from "./helpers.js";
 import { SimpleTransaction } from "../instances/simpleTransaction.js";
 import { MultiAgentTransaction } from "../instances/multiAgentTransaction.js";
@@ -1038,7 +1038,7 @@ async function fetchAbi<T extends FunctionABI>({
   // We fetch the entry function ABI, and then pretend that we already had the ABI
   return memoizeAsync(
     async () => fetch(moduleAddress, moduleName, functionName, aptosConfig),
-    `${key}-${aptosConfig.network}-${moduleAddress}-${moduleName}-${functionName}`,
+    endpointCacheKey(key, aptosConfig, [moduleAddress, moduleName, functionName]),
     1000 * 60 * 5, // 5 minutes
   )();
 }
