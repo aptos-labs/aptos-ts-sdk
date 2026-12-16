@@ -144,46 +144,153 @@ export function convertBigInt(arg: number | bigint | string, position: number): 
   return BigInt(arg);
 }
 
+const JSON_NUMBER_LITERAL = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+
+function hasUnsafeJsonInteger(json: string): boolean {
+  let i = 0;
+  while (i < json.length) {
+    const ch = json[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < json.length && json[j] !== '"') {
+        j += json[j] === "\\" ? 2 : 1;
+      }
+      i = j + 1;
+    } else if (ch === "-" || (ch >= "0" && ch <= "9")) {
+      JSON_NUMBER_LITERAL.lastIndex = i;
+      const match = JSON_NUMBER_LITERAL.exec(json);
+      const token = match ? match[0] : ch;
+      if (
+        match !== null &&
+        !token.includes(".") &&
+        !token.includes("e") &&
+        !token.includes("E") &&
+        !Number.isSafeInteger(Number(token))
+      ) {
+        return true;
+      }
+      i += token.length;
+    } else {
+      i += 1;
+    }
+  }
+  return false;
+}
+
 /**
  * Parses a JSON array/object string passed as an entry function argument (e.g. `"[1, 2, 3]"` coming from a web form).
  *
  * Plain `JSON.parse` turns every number into a JavaScript `number`, which silently loses precision for integers
  * above `Number.MAX_SAFE_INTEGER` (e.g. `"[9007199254740993]"` would become `[9007199254740992]`). To avoid this,
- * integer literals that are not safe integers are converted to strings before parsing, so they are later converted
- * to `bigint` without loss.
+ * integer literals that are not safe integers are returned as `bigint` values instead of rounded numbers (or strings,
+ * which would bypass downstream type checks for string/byte vectors).
  *
  * @param json - The JSON text to parse.
  * @group Implementation
  * @category Transactions
  */
 export function parseJsonArgument(json: string): SimpleEntryFunctionArgumentTypes {
-  let out = "";
-  let i = 0;
-  while (i < json.length) {
-    const ch = json[i];
-    if (ch === '"') {
-      // Copy the whole string literal verbatim, honouring escapes.
-      let j = i + 1;
-      while (j < json.length && json[j] !== '"') {
-        j += json[j] === "\\" ? 2 : 1;
-      }
-      out += json.slice(i, j + 1);
-      i = j + 1;
-    } else if (ch === "-" || (ch >= "0" && ch <= "9")) {
-      const numberLiteral = /-?\d+(\.\d+)?([eE][+-]?\d+)?/y;
-      numberLiteral.lastIndex = i;
-      const match = numberLiteral.exec(json);
-      const token = match ? match[0] : ch;
-      const isUnsafeInteger =
-        match !== null && match[1] === undefined && match[2] === undefined && !Number.isSafeInteger(Number(token));
-      out += isUnsafeInteger ? `"${token}"` : token;
-      i += token.length;
-    } else {
-      out += ch;
-      i += 1;
-    }
+  // Validate strict RFC 8259 JSON syntax first and fast-path when no unsafe integer literals are present.
+  const parsed = JSON.parse(json) as SimpleEntryFunctionArgumentTypes;
+  if (!hasUnsafeJsonInteger(json)) {
+    return parsed;
   }
-  return JSON.parse(out) as SimpleEntryFunctionArgumentTypes;
+
+  let pos = 0;
+
+  const skipWhitespace = () => {
+    while (pos < json.length) {
+      const ch = json[pos];
+      if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+        pos += 1;
+      } else {
+        break;
+      }
+    }
+  };
+
+  const parseString = (): string => {
+    const start = pos;
+    let j = pos + 1;
+    while (j < json.length && json[j] !== '"') {
+      j += json[j] === "\\" ? 2 : 1;
+    }
+    pos = j + 1;
+    return JSON.parse(json.slice(start, pos)) as string;
+  };
+
+  const parseValue = (): unknown => {
+    skipWhitespace();
+    const ch = json[pos];
+    if (ch === '"') {
+      return parseString();
+    }
+    if (ch === "[") {
+      pos += 1;
+      skipWhitespace();
+      const arr: unknown[] = [];
+      if (json[pos] === "]") {
+        pos += 1;
+        return arr;
+      }
+      while (pos < json.length) {
+        arr.push(parseValue());
+        skipWhitespace();
+        if (json[pos] === ",") {
+          pos += 1;
+        } else {
+          pos += 1; // ']'
+          break;
+        }
+      }
+      return arr;
+    }
+    if (ch === "{") {
+      pos += 1;
+      skipWhitespace();
+      const obj: Record<string, unknown> = {};
+      if (json[pos] === "}") {
+        pos += 1;
+        return obj;
+      }
+      while (pos < json.length) {
+        skipWhitespace();
+        const key = parseString();
+        skipWhitespace();
+        pos += 1; // ':'
+        const value = parseValue();
+        Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+        skipWhitespace();
+        if (json[pos] === ",") {
+          pos += 1;
+        } else {
+          pos += 1; // '}'
+          break;
+        }
+      }
+      return obj;
+    }
+    if (ch === "t") {
+      pos += 4;
+      return true;
+    }
+    if (ch === "f") {
+      pos += 5;
+      return false;
+    }
+    if (ch === "n") {
+      pos += 4;
+      return null;
+    }
+    JSON_NUMBER_LITERAL.lastIndex = pos;
+    const token = JSON_NUMBER_LITERAL.exec(json)![0];
+    pos += token.length;
+    const isInteger = !token.includes(".") && !token.includes("e") && !token.includes("E");
+    const num = Number(token);
+    return isInteger && !Number.isSafeInteger(num) ? BigInt(token) : num;
+  };
+
+  return parseValue() as SimpleEntryFunctionArgumentTypes;
 }
 
 /**

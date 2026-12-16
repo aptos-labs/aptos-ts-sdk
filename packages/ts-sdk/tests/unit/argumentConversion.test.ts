@@ -105,6 +105,11 @@ describe.each(Object.entries(convert))("argument conversion (%s)", (_name, conv)
         toHex(MoveVector.MoveString(["a]9007199254740993", "b"])),
       );
     });
+
+    it("does not turn unsafe integer JSON literals into strings for string/bytes vectors", async () => {
+      await expect(conv("[9007199254740993]", "vector<0x1::string::String>")).rejects.toThrow(/Type mismatch/);
+      await expect(conv("[9007199254740993]", "vector<vector<u8>>")).rejects.toThrow(/Type mismatch/);
+    });
   });
 
   describe("pre-encoded arguments for generic parameters", () => {
@@ -130,15 +135,17 @@ describe.each(Object.entries(convert))("argument conversion (%s)", (_name, conv)
 });
 
 describe("parseJsonArgument", () => {
-  it("turns unsafe integer literals into strings and leaves everything else alone", () => {
-    expect(parseJsonArgument('[9007199254740993, -9007199254740993, 5, 1.5, "9007199254740993\\"", true]')).toEqual([
-      "9007199254740993",
-      "-9007199254740993",
-      5,
-      1.5,
-      '9007199254740993"',
-      true,
-    ]);
+  it("turns unsafe integer literals into bigints and leaves everything else alone", () => {
+    expect(
+      parseJsonArgument(
+        '[9007199254740993, -9007199254740993, 5, 1.5, "9007199254740993\\"", true, {"k": 9007199254740995}]',
+      ),
+    ).toEqual([9007199254740993n, -9007199254740993n, 5, 1.5, '9007199254740993"', true, { k: 9007199254740995n }]);
+  });
+
+  it("rejects invalid JSON syntax even when it contains large numbers", () => {
+    expect(() => parseJsonArgument("[09007199254740993]")).toThrow(SyntaxError);
+    expect(() => parseJsonArgument("{9007199254740993: 1}")).toThrow(SyntaxError);
   });
 });
 

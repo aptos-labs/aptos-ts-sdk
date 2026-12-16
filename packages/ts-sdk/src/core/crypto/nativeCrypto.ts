@@ -480,11 +480,14 @@ function probeEcdsaSha3(
     const pubRaw = ecdh.getPublicKey();
     const priv = nc.createPrivateKey({ key: concatBytes(sec1Prefix, key, sec1Suffix), format: "der", type: "sec1" });
     const pub = nc.createPublicKey({ key: concatBytes(spkiPrefix, pubRaw), format: "der", type: "spki" });
-    const sig = nc.sign("sha3-256", key, { key: priv, dsaEncoding: "ieee-p1363" });
+    const sigSha3 = nc.sign("sha3-256", key, { key: priv, dsaEncoding: "ieee-p1363" });
+    const sigSha256 = nc.sign("sha256", key, { key: priv, dsaEncoding: "ieee-p1363" });
     return (
       pubRaw.length === 65 &&
-      sig.length === 64 &&
-      nc.verify("sha3-256", key, { key: pub, dsaEncoding: "ieee-p1363" }, sig)
+      sigSha3.length === 64 &&
+      sigSha256.length === 64 &&
+      nc.verify("sha3-256", key, { key: pub, dsaEncoding: "ieee-p1363" }, sigSha3) &&
+      nc.verify("sha256", key, { key: pub, dsaEncoding: "ieee-p1363" }, sigSha256)
     );
   } catch {
     return false;

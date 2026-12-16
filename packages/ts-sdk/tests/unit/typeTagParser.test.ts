@@ -377,6 +377,7 @@ describe("TypeTagParser", () => {
       expect(parseTypeTag("0xcafe::m::S")).toEqual(expected);
       expect(parseTypeTag("vector<0xcafe::m::S>")).toEqual(new TypeTagVector(expected));
       expect(parseTypeTag(`0x${"00".repeat(30)}cafe::m::S`)).toEqual(expected);
+      expect(() => parseTypeTag("cafe::m::S")).toThrow(TypeTagParserErrorType.InvalidAddress);
       expect(() => parseTypeTag("0xzz::m::S")).toThrow(TypeTagParserErrorType.InvalidAddress);
     });
 

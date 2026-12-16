@@ -175,19 +175,21 @@ export class TransactionManagement extends EventEmitter<TransactionWorkerEvents>
    */
   private registerToEvents() {
     // TODO - Should we ask events to listen to this as an input?
-    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionSent, async (data) => {
+    // Keep forwarding callbacks synchronous so `TransactionWorker.safeEmit` catches listener errors
+    // instead of turning them into unhandled promise rejections.
+    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionSent, (data) => {
       this.emit(TransactionWorkerEventsEnum.TransactionSent, data);
     });
-    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionSendFailed, async (data) => {
+    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionSendFailed, (data) => {
       this.emit(TransactionWorkerEventsEnum.TransactionSendFailed, data);
     });
-    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionExecuted, async (data) => {
+    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionExecuted, (data) => {
       this.emit(TransactionWorkerEventsEnum.TransactionExecuted, data);
     });
-    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionExecutionFailed, async (data) => {
+    this.transactionWorker.on(TransactionWorkerEventsEnum.TransactionExecutionFailed, (data) => {
       this.emit(TransactionWorkerEventsEnum.TransactionExecutionFailed, data);
     });
-    this.transactionWorker.on(TransactionWorkerEventsEnum.ExecutionFinish, async (data) => {
+    this.transactionWorker.on(TransactionWorkerEventsEnum.ExecutionFinish, (data) => {
       this.emit(TransactionWorkerEventsEnum.ExecutionFinish, data);
     });
   }

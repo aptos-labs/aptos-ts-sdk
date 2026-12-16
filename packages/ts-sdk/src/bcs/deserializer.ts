@@ -8,9 +8,10 @@ import { Hex } from "../core/hex.js";
 /**
  * Shared TextDecoder instance for string deserialization to avoid repeated instantiation.
  * `fatal: true` makes invalid UTF-8 throw instead of being silently replaced with U+FFFD,
- * matching the Rust `bcs` crate and the Move VM, which reject non-UTF-8 strings.
+ * and `ignoreBOM: true` preserves a leading U+FEFF instead of stripping it, matching the
+ * Rust `bcs` crate and the Move VM.
  */
-const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
  * Maximum allowed length for deserialized byte arrays and strings.
