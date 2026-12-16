@@ -82,11 +82,100 @@ export function convertNumber(arg: SimpleEntryFunctionArgumentTypes): number | u
   if (isNumber(arg)) {
     return arg;
   }
-  if (isString(arg) && arg !== "") {
-    return Number.parseInt(arg, 10);
+  if (isString(arg)) {
+    const parsed = parseIntegerString(arg);
+    return parsed === undefined ? undefined : Number(parsed);
   }
 
   return undefined;
+}
+
+/**
+ * Strictly parses a string as an integer.
+ *
+ * Accepts exactly what `BigInt(string)` accepts (an optionally signed decimal integer, or a `0x` / `0o` / `0b`
+ * prefixed non-negative integer, with optional surrounding whitespace), except that empty or whitespace-only strings
+ * are rejected instead of being read as `0`. Strings such as `"12abc"`, `"1e3"` or `"1.5"` are rejected rather than
+ * being truncated.
+ *
+ * This is used for every integer width so that e.g. `"0x10"` means 16 for both `u8` and `u64` arguments.
+ *
+ * @param arg - The string to parse.
+ * @returns The parsed integer, or `undefined` if the string is not a valid integer.
+ * @group Implementation
+ * @category Transactions
+ */
+export function parseIntegerString(arg: string): bigint | undefined {
+  if (arg.trim() === "") {
+    return undefined;
+  }
+  try {
+    return BigInt(arg);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Converts a number, bigint or integer string to a bigint, rejecting strings that are not valid integers
+ * (including the empty string, which `BigInt("")` would otherwise read as `0`).
+ *
+ * @param arg - The value to convert.
+ * @param position - The argument position, used for error messages.
+ * @group Implementation
+ * @category Transactions
+ */
+export function convertBigInt(arg: number | bigint | string, position: number): bigint {
+  if (isString(arg)) {
+    const parsed = parseIntegerString(arg);
+    if (parsed === undefined) {
+      throw new Error(`Invalid integer string "${arg}" for argument ${position}`);
+    }
+    return parsed;
+  }
+  return BigInt(arg);
+}
+
+/**
+ * Parses a JSON array/object string passed as an entry function argument (e.g. `"[1, 2, 3]"` coming from a web form).
+ *
+ * Plain `JSON.parse` turns every number into a JavaScript `number`, which silently loses precision for integers
+ * above `Number.MAX_SAFE_INTEGER` (e.g. `"[9007199254740993]"` would become `[9007199254740992]`). To avoid this,
+ * integer literals that are not safe integers are converted to strings before parsing, so they are later converted
+ * to `bigint` without loss.
+ *
+ * @param json - The JSON text to parse.
+ * @group Implementation
+ * @category Transactions
+ */
+export function parseJsonArgument(json: string): SimpleEntryFunctionArgumentTypes {
+  let out = "";
+  let i = 0;
+  while (i < json.length) {
+    const ch = json[i];
+    if (ch === '"') {
+      // Copy the whole string literal verbatim, honouring escapes.
+      let j = i + 1;
+      while (j < json.length && json[j] !== '"') {
+        j += json[j] === "\\" ? 2 : 1;
+      }
+      out += json.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === "-" || (ch >= "0" && ch <= "9")) {
+      const numberLiteral = /-?\d+(\.\d+)?([eE][+-]?\d+)?/y;
+      numberLiteral.lastIndex = i;
+      const match = numberLiteral.exec(json);
+      const token = match ? match[0] : ch;
+      const isUnsafeInteger =
+        match !== null && match[1] === undefined && match[2] === undefined && !Number.isSafeInteger(Number(token));
+      out += isUnsafeInteger ? `"${token}"` : token;
+      i += token.length;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return JSON.parse(out) as SimpleEntryFunctionArgumentTypes;
 }
 
 /**

@@ -503,7 +503,7 @@ function getPublicInputsHash(args: {
   fields.push(signature.expiryDateSecs);
   fields.push(proof.expHorizonSecs);
   fields.push(hashStrToField(innerKeylessPublicKey.iss, keylessConfig.maxIssValBytes));
-  if (!proof.extraField) {
+  if (proof.extraField === undefined) {
     fields.push(0n);
     fields.push(hashStrToField(" ", keylessConfig.maxExtraFieldBytes));
   } else {
@@ -513,7 +513,7 @@ function getPublicInputsHash(args: {
   const jwtHeaderB64Url = base64UrlEncode(signature.jwtHeader);
   fields.push(hashStrToField(`${jwtHeaderB64Url}.`, keylessConfig.maxJwtHeaderB64Bytes));
   fields.push(jwk.toScalar());
-  if (!proof.overrideAudVal) {
+  if (proof.overrideAudVal === undefined) {
     fields.push(hashStrToField("", MAX_AUD_VAL_BYTES));
     fields.push(0n);
   } else {
@@ -798,8 +798,9 @@ class G1Bytes extends Serializable {
     bytes.reverse();
     // This gets the flag bit to determine which y to use.
     const yFlag = (bytes[0] & 0x80) >> 7;
+    assertNoInfinityFlag(bytes[0]);
     const { Fp } = bn254.fields;
-    const x = Fp.create(bytesToBn254FpBE(bytes));
+    const x = bytesToBn254FpBE(bytes);
     const y = Fp.sqrt(Fp.add(Fp.pow(x, 3n), G1Bytes.B));
     const negY = Fp.neg(y);
     const yToUse = y > negY === (yFlag === 1) ? y : negY;
@@ -817,7 +818,25 @@ function bytesToBn254FpBE(bytes: Uint8Array): bigint {
   // Clear the first two bits of the first byte which removes any flags.
   const result = new Uint8Array(bytes);
   result[0] &= 0x3f; // 0x3F = 00111111 in binary
-  return bytesToNumberBE(result);
+  const value = bytesToNumberBE(result);
+  // Like arkworks (used by validators), reject non-canonical field elements instead of reducing them mod p.
+  // Otherwise `x` and `x + p` would both decode to the same point.
+  if (value >= bn254.fields.Fp.ORDER) {
+    throw new Error("Invalid BN254 point encoding: coordinate is not a canonical field element");
+  }
+  return value;
+}
+
+/**
+ * Rejects compressed BN254 point encodings that set the arkworks "point at infinity" flag (bit 6 of the most
+ * significant byte). The previous implementation ignored this flag and decoded the remaining bits as a regular `x`
+ * coordinate, while arkworks decodes such an encoding as the identity. The identity is never a valid proof or
+ * verification key element, so it is rejected outright.
+ */
+function assertNoInfinityFlag(mostSignificantByte: number): void {
+  if ((mostSignificantByte & 0x40) !== 0) {
+    throw new Error("Invalid BN254 point encoding: the point-at-infinity flag is set");
+  }
 }
 
 /**
@@ -882,6 +901,11 @@ class G2Bytes extends Serializable {
     const x1 = bytes.slice(32, 64).reverse();
     // This gets the flag bit to determine which y to use.
     const yFlag = (x1[0] & 0x80) >> 7;
+    assertNoInfinityFlag(x1[0]);
+    // Only the last (most significant) byte of the whole encoding carries flags; x0 must be a plain field element.
+    if ((x0[0] & 0xc0) !== 0) {
+      throw new Error("Invalid BN254 point encoding: coordinate is not a canonical field element");
+    }
     const { Fp2 } = bn254.fields;
     const x = Fp2.fromBigTuple([bytesToBn254FpBE(x0), bytesToBn254FpBE(x1)]);
     const y = Fp2.sqrt(Fp2.add(Fp2.pow(x, 3n), G2Bytes.B));

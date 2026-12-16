@@ -6,6 +6,7 @@ import {
   TypeTag,
   TypeTagAddress,
   TypeTagBool,
+  TypeTagGeneric,
   TypeTagI128,
   TypeTagI16,
   TypeTagI256,
@@ -68,6 +69,8 @@ import {
   isString,
   throwTypeMismatch,
   convertNumber,
+  convertBigInt,
+  parseJsonArgument,
   isBcsI8,
   isBcsI16,
   isBcsI32,
@@ -540,6 +543,18 @@ export function checkOrConvertArgument(
 ): EntryFunctionArgumentTypes {
   // If the argument is bcs encoded, we can just use it directly
   if (isEncodedEntryFunctionArgument(arg)) {
+    // Resolve a generic parameter (e.g. `T0`) to its concrete type argument before checking
+    if (param.isGeneric()) {
+      return checkOrConvertArgument(
+        arg,
+        resolveGenericTypeParam(param, position, genericTypeParams),
+        position,
+        genericTypeParams,
+        moduleAbi,
+        options,
+      );
+    }
+
     // If the expected type is Option but the arg is not already a MoveOption,
     // wrap it after validating it matches the Option's inner type.
     // This handles cases like Vector<Option<address>> where elements may be
@@ -551,7 +566,7 @@ export function checkOrConvertArgument(
     }
 
     // Ensure the type matches the ABI
-    checkType(param, arg, position);
+    checkType(param, arg, position, genericTypeParams);
     return arg;
   }
 
@@ -584,6 +599,19 @@ export async function checkOrConvertArgumentWithABI(
 ): Promise<EntryFunctionArgumentTypes> {
   // If the argument is bcs encoded, we can just use it directly
   if (isEncodedEntryFunctionArgument(arg)) {
+    // Resolve a generic parameter (e.g. `T0`) to its concrete type argument before checking
+    if (param.isGeneric()) {
+      return checkOrConvertArgumentWithABI(
+        arg,
+        resolveGenericTypeParam(param, position, genericTypeParams),
+        position,
+        genericTypeParams,
+        aptosConfig,
+        moduleAbi,
+        options,
+      );
+    }
+
     // If the expected type is Option but the arg is not already a MoveOption,
     // wrap it after validating it matches the Option's inner type. This mirrors
     // the behavior of the synchronous `checkOrConvertArgument` path so that
@@ -603,7 +631,7 @@ export async function checkOrConvertArgumentWithABI(
     }
 
     // Ensure the type matches the ABI
-    checkType(param, arg, position);
+    checkType(param, arg, position, genericTypeParams);
     return arg;
   }
 
@@ -677,19 +705,19 @@ function parseArgSync(
   }
   if (param.isU64()) {
     if (isLargeNumber(arg)) {
-      return new U64(BigInt(arg));
+      return new U64(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isU128()) {
     if (isLargeNumber(arg)) {
-      return new U128(BigInt(arg));
+      return new U128(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isU256()) {
     if (isLargeNumber(arg)) {
-      return new U256(BigInt(arg));
+      return new U256(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
@@ -716,19 +744,19 @@ function parseArgSync(
   }
   if (param.isI64()) {
     if (isLargeNumber(arg)) {
-      return new I64(BigInt(arg));
+      return new I64(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isI128()) {
     if (isLargeNumber(arg)) {
-      return new I128(BigInt(arg));
+      return new I128(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isI256()) {
     if (isLargeNumber(arg)) {
-      return new I256(BigInt(arg));
+      return new I256(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
@@ -768,7 +796,7 @@ function parseArgSync(
     if (isString(arg)) {
       // In a web env, arguments are passing as strings
       if (arg.startsWith("[")) {
-        return checkOrConvertArgument(JSON.parse(arg), param, position, genericTypeParams, moduleAbi, options);
+        return checkOrConvertArgument(parseJsonArgument(arg), param, position, genericTypeParams, moduleAbi, options);
       }
     }
 
@@ -971,19 +999,19 @@ async function parseArgAsync(
   }
   if (param.isU64()) {
     if (isLargeNumber(arg)) {
-      return new U64(BigInt(arg));
+      return new U64(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isU128()) {
     if (isLargeNumber(arg)) {
-      return new U128(BigInt(arg));
+      return new U128(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isU256()) {
     if (isLargeNumber(arg)) {
-      return new U256(BigInt(arg));
+      return new U256(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
@@ -1010,19 +1038,19 @@ async function parseArgAsync(
   }
   if (param.isI64()) {
     if (isLargeNumber(arg)) {
-      return new I64(BigInt(arg));
+      return new I64(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isI128()) {
     if (isLargeNumber(arg)) {
-      return new I128(BigInt(arg));
+      return new I128(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
   if (param.isI256()) {
     if (isLargeNumber(arg)) {
-      return new I256(BigInt(arg));
+      return new I256(convertBigInt(arg, position));
     }
     throwTypeMismatch("bigint | number | string", position);
   }
@@ -1066,7 +1094,7 @@ async function parseArgAsync(
       // In a web env, arguments are passing as strings
       if (arg.startsWith("[")) {
         return checkOrConvertArgumentWithABI(
-          JSON.parse(arg),
+          parseJsonArgument(arg),
           param,
           position,
           genericTypeParams,
@@ -1270,14 +1298,41 @@ async function parseArgAsync(
 }
 
 /**
+ * Resolves a generic type parameter (e.g. `T0`) to the concrete type argument supplied for the function call.
+ *
+ * @param param - The generic type tag.
+ * @param position - The argument position, used for error messages.
+ * @param genericTypeParams - The concrete type arguments of the function call.
+ * @group Implementation
+ * @category Transactions
+ */
+function resolveGenericTypeParam(param: TypeTagGeneric, position: number, genericTypeParams: Array<TypeTag>): TypeTag {
+  const genericIndex = param.value;
+  if (genericIndex < 0 || genericIndex >= genericTypeParams.length) {
+    throw new Error(`Generic argument ${param.toString()} is invalid for argument ${position}`);
+  }
+  return genericTypeParams[genericIndex];
+}
+
+/**
  * Checks that the type of the BCS encoded argument matches the ABI
  * @param param
  * @param arg
  * @param position
+ * @param genericTypeParams - The concrete type arguments used to resolve generic parameters such as `T0`.
  * @group Implementation
  * @category Transactions
  */
-function checkType(param: TypeTag, arg: EntryFunctionArgumentTypes, position: number) {
+function checkType(
+  param: TypeTag,
+  arg: EntryFunctionArgumentTypes,
+  position: number,
+  genericTypeParams: Array<TypeTag> = [],
+) {
+  if (param.isGeneric()) {
+    checkType(resolveGenericTypeParam(param, position, genericTypeParams), arg, position, genericTypeParams);
+    return;
+  }
   if (param.isBool()) {
     if (isBcsBool(arg)) {
       return;
@@ -1367,7 +1422,7 @@ function checkType(param: TypeTag, arg: EntryFunctionArgumentTypes, position: nu
       // If there's anything in it, check that the inner types match
       // Note that since it's typed, the first item should be the same as the rest
       if (arg.values.length > 0) {
-        checkType(param.value, arg.values[0], position);
+        checkType(param.value, arg.values[0], position, genericTypeParams);
       }
 
       return;
@@ -1393,7 +1448,7 @@ function checkType(param: TypeTag, arg: EntryFunctionArgumentTypes, position: nu
       if (arg instanceof MoveOption) {
         // If there's a value, we can check the inner type (otherwise it doesn't really matter)
         if (arg.value !== undefined) {
-          checkType(param.value.typeArgs[0], arg.value, position);
+          checkType(param.value.typeArgs[0], arg.value, position, genericTypeParams);
         }
         return;
       }

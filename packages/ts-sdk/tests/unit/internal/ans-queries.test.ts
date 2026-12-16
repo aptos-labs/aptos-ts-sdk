@@ -193,7 +193,7 @@ describe("internal/ans indexer-backed reads", () => {
     expect(names).toHaveLength(2);
     expect(total).toBe(2);
     const where = (mock.requests[0]!.body as any).variables.where_condition;
-    expect(where.owner_address).toEqual({ _eq: AccountAddress.ONE.toString() });
+    expect(where.owner_address).toEqual({ _eq: AccountAddress.ONE.toStringLong() });
     expect(typeof where.expiration_timestamp._gte).toBe("string");
   });
 
@@ -204,7 +204,7 @@ describe("internal/ans indexer-backed reads", () => {
     await getAccountDomains({ aptosConfig: mock.config, accountAddress: AccountAddress.ONE });
     const where = (mock.requests[0]!.body as any).variables.where_condition;
     expect(where.subdomain).toEqual({ _eq: "" });
-    expect(where.owner_address).toEqual({ _eq: AccountAddress.ONE.toString() });
+    expect(where.owner_address).toEqual({ _eq: AccountAddress.ONE.toStringLong() });
   });
 
   it("getAccountSubdomains constrains subdomain to non-empty", async () => {
