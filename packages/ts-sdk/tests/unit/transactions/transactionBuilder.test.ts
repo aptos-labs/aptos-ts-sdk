@@ -554,7 +554,11 @@ describe("transactionBuilder/transactionBuilder", () => {
 
     it("uses sequence number 0 for sponsored transactions when the sender account is missing", async () => {
       const mock = createMockClient();
-      mock.enqueueError(new Error("account not found"));
+      mock.enqueue({
+        status: 404,
+        statusText: "Not Found",
+        data: { message: "Account not found", error_code: "account_not_found", vm_error_code: null },
+      });
 
       const raw = await generateRawTransaction({
         aptosConfig: mock.config,
@@ -565,6 +569,30 @@ describe("transactionBuilder/transactionBuilder", () => {
       });
 
       expect(raw.sequence_number).toBe(0n);
+    });
+
+    it.each([
+      ["a network error", () => new Error("socket hang up")],
+      ["a 500 response", null],
+    ])("does not fall back to sequence number 0 for sponsored transactions on %s", async (_name, makeError) => {
+      const mock = createMockClient();
+      // The account exists with sequence number 57, but the lookup fails transiently.
+      if (makeError) {
+        mock.enqueueError(makeError());
+      } else {
+        mock.enqueue({ status: 500, statusText: "Internal Server Error", data: { message: "boom" } });
+      }
+      mock.setDefault({ data: { sequence_number: "57", authentication_key: "0x00" } });
+
+      await expect(
+        generateRawTransaction({
+          aptosConfig: mock.config,
+          sender: sender.accountAddress,
+          payload: makeEntryPayload(),
+          feePayerAddress: AccountAddress.ZERO,
+          options: { gasUnitPrice: 100 },
+        }),
+      ).rejects.toThrow();
     });
   });
 

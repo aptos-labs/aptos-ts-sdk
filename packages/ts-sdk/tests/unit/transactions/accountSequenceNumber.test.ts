@@ -132,18 +132,78 @@ describe("AccountSequenceNumber", () => {
       vi.useRealTimers();
     });
 
-    it("logs and returns the default sequence number when initialization fails", async () => {
-      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      mockedGetInfo.mockRejectedValue(new Error("network down"));
+    it("rethrows when the on-chain lookup fails instead of handing out sequence number 0", async () => {
+      mockedGetInfo.mockRejectedValueOnce(new Error("network down"));
+      mockedGetInfo.mockResolvedValueOnce(accountInfo("57"));
       const asn = makeAsn(account);
 
+      await expect(asn.nextSequenceNumber()).rejects.toThrow("network down");
+      // Nothing was consumed and the lock was released: the next call succeeds with the real number.
+      expect(asn.lock).toBe(false);
+      await expect(asn.nextSequenceNumber()).resolves.toBe(57n);
+    });
+
+    it("rethrows when the in-flight update fails", async () => {
+      mockedGetInfo.mockResolvedValueOnce(accountInfo("0"));
+      const asn = makeAsn(account, { maximumInFlight: 1, sleepTime: 1 });
       await expect(asn.nextSequenceNumber()).resolves.toBe(0n);
 
-      expect(errorSpy).toHaveBeenCalledWith(
-        "error in getting next sequence number for this account",
-        expect.any(Error),
-      );
-      errorSpy.mockRestore();
+      mockedGetInfo.mockRejectedValueOnce(new Error("rate limited"));
+      await expect(asn.nextSequenceNumber()).rejects.toThrow("rate limited");
+      expect(asn.currentNumber).toBe(1n);
+    });
+
+    it("polls the chain every sleepTime milliseconds while the in-flight window is full", async () => {
+      vi.useFakeTimers();
+      try {
+        mockedGetInfo.mockResolvedValue(accountInfo("0"));
+        const asn = makeAsn(account, { maximumInFlight: 1, sleepTime: 250, maxWaitTime: 30 });
+        await asn.nextSequenceNumber();
+        mockedGetInfo.mockClear();
+
+        const pending = asn.nextSequenceNumber();
+        pending.catch(() => {});
+        await vi.advanceTimersByTimeAsync(1000);
+        // One immediate update plus one per 250 ms.
+        expect(mockedGetInfo).toHaveBeenCalledTimes(5);
+
+        mockedGetInfo.mockResolvedValue(accountInfo("1"));
+        await vi.advanceTimersByTimeAsync(250);
+        await expect(pending).resolves.toBe(1n);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("releaseSequenceNumber / resync", () => {
+    it("reuses a released number when it was the last one handed out", async () => {
+      mockedGetInfo.mockResolvedValueOnce(accountInfo("5"));
+      const asn = makeAsn(account);
+      const n = await asn.nextSequenceNumber();
+
+      asn.releaseSequenceNumber(n!);
+
+      await expect(asn.nextSequenceNumber()).resolves.toBe(5n);
+      expect(mockedGetInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it("re-syncs from chain once earlier transactions commit when a number in the middle is released", async () => {
+      mockedGetInfo.mockResolvedValueOnce(accountInfo("5"));
+      const asn = makeAsn(account, { sleepTime: 1 });
+      await asn.nextSequenceNumber(); // 5
+      await asn.nextSequenceNumber(); // 6 (never reaches the chain)
+      await asn.nextSequenceNumber(); // 7 (stuck behind the gap)
+
+      asn.resync(6n);
+      // Chain is still at 5, then 5 commits and the chain reaches 6.
+      mockedGetInfo
+        .mockResolvedValueOnce(accountInfo("5"))
+        .mockResolvedValueOnce(accountInfo("6"))
+        .mockResolvedValueOnce(accountInfo("6"));
+
+      await expect(asn.nextSequenceNumber()).resolves.toBe(6n);
+      expect(asn.currentNumber).toBe(7n);
     });
   });
 

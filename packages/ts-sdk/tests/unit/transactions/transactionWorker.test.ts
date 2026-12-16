@@ -4,11 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Account } from "../../../src/account/Account.js";
 import { AptosConfig } from "../../../src/api/aptosConfig.js";
-import { signAndSubmitTransaction } from "../../../src/internal/transactionSubmission.js";
+import { generateTransaction, signAndSubmitTransaction } from "../../../src/internal/transactionSubmission.js";
 import {
   TransactionWorker,
   TransactionWorkerEventsEnum,
 } from "../../../src/transactions/management/transactionWorker.js";
+import type { InputGenerateTransactionPayloadData } from "../../../src/transactions/types.js";
 import { PendingTransactionResponse } from "../../../src/types/index.js";
 import { Network } from "../../../src/utils/apiEndpoints.js";
 
@@ -27,19 +28,25 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const payload: InputGenerateTransactionPayloadData = {
+  function: "0x1::aptos_account::transfer",
+  functionArguments: ["0x1", 1],
+};
+
 function prepareWorker() {
   const worker = new TransactionWorker(new AptosConfig({ network: Network.LOCAL }), Account.generate());
   const submissionLoopWaiting = deferred<void>();
-  const finishSubmissionLoop = deferred<void>();
 
-  vi.spyOn(worker.accountSequnceNumber, "nextSequenceNumber")
-    .mockResolvedValueOnce(0n)
-    .mockImplementationOnce(async () => {
-      submissionLoopWaiting.resolve();
-      await finishSubmissionLoop.promise;
-      return null;
-    });
-  vi.spyOn(worker, "generateNextTransaction").mockResolvedValue({} as never);
+  vi.spyOn(worker.accountSequnceNumber, "nextSequenceNumber").mockResolvedValueOnce(0n);
+  vi.mocked(generateTransaction).mockResolvedValue({} as never);
+  // Resolves once the submission loop has handed the transaction off and is waiting for the next payload.
+  const enqueue = worker.outstandingTransactions.enqueue.bind(worker.outstandingTransactions);
+  vi.spyOn(worker.outstandingTransactions, "enqueue").mockImplementation((item) => {
+    enqueue(item);
+    submissionLoopWaiting.resolve();
+  });
+  worker.push(payload);
+  const finishSubmissionLoop = { resolve: () => worker.stop() };
 
   return { worker, submissionLoopWaiting, finishSubmissionLoop };
 }
@@ -103,6 +110,9 @@ describe("TransactionWorker", () => {
       expect(transactionSendFailed).toHaveBeenCalledWith({
         message: "failed to commit transaction 1 with error Error: submission failed",
         error,
+        payload,
+        options: undefined,
+        sequenceNumber: 0n,
       });
       expect(producerFinished).toBe(false);
     } finally {
