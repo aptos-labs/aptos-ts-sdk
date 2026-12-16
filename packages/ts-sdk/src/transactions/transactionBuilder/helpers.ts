@@ -84,7 +84,15 @@ export function convertNumber(arg: SimpleEntryFunctionArgumentTypes): number | u
   }
   if (isString(arg)) {
     const parsed = parseIntegerString(arg);
-    return parsed === undefined ? undefined : Number(parsed);
+    if (parsed === undefined) {
+      return undefined;
+    }
+    // Callers only use this for types of 32 bits or fewer, so anything outside the safe-integer range is out of
+    // range; reject it here rather than letting it become a rounded number or `Infinity`.
+    if (parsed > BigInt(Number.MAX_SAFE_INTEGER) || parsed < BigInt(Number.MIN_SAFE_INTEGER)) {
+      throw new Error(`Integer "${arg}" is out of range`);
+    }
+    return Number(parsed);
   }
 
   return undefined;

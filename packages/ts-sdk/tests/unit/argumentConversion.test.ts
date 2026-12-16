@@ -77,6 +77,15 @@ describe.each(Object.entries(convert))("argument conversion (%s)", (_name, conv)
       expect(toHex(await conv("0x10", "u64"))).toEqual(toHex(new U64(16)));
     });
 
+    it("rejects values too large to represent with a range error", async () => {
+      const huge = "9".repeat(400);
+      for (const type of ["u8", "u16", "u32", "i8", "i16", "i32"]) {
+        await expect(conv(huge, type)).rejects.toThrow(/out of range/);
+        await expect(conv(`-${huge}`, type)).rejects.toThrow(/out of range/);
+        await expect(conv("18446744073709551616", type)).rejects.toThrow(/out of range/);
+      }
+    });
+
     it("still parses decimal strings", async () => {
       expect(toHex(await conv("255", "u8"))).toEqual(toHex(new U8(255)));
       expect(toHex(await conv("-128", "i8"))).toEqual("0x80");
@@ -141,6 +150,13 @@ describe("StructEnumArgumentParser integer parsing", () => {
     for (const value of ["12abc", "1e3", "-0x5", ""]) {
       await expect(encode("u8", value)).rejects.toThrow(/Invalid u8 value/);
       await expect(encode("u64", value)).rejects.toThrow(/Invalid u64 value/);
+    }
+  });
+
+  it("rejects values too large to represent with a range error", async () => {
+    for (const type of ["u8", "u16", "u32", "i8", "i16", "i32"]) {
+      await expect(encode(type, "9".repeat(400))).rejects.toThrow(/out of range/);
+      await expect(encode(type, "4294967296")).rejects.toThrow(/out of range/);
     }
   });
 

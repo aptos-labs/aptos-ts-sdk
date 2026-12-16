@@ -822,6 +822,10 @@ export class StructEnumArgumentParser {
       if (parsed === undefined) {
         throw new Error(`Invalid ${typeName} value: ${value}`);
       }
+      // Only used for types of 32 bits or fewer: reject values that would round or become `Infinity`.
+      if (parsed > BigInt(Number.MAX_SAFE_INTEGER) || parsed < BigInt(Number.MIN_SAFE_INTEGER)) {
+        throw new Error(`Invalid ${typeName} value: ${value} is out of range`);
+      }
       return Number(parsed);
     }
     throw new Error(`Expected number or string for ${typeName}, got ${typeof value}`);
