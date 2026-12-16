@@ -15,6 +15,7 @@ import {
 import { AptosApiType } from "../utils/index.js";
 import { getRuntimePlatformTag } from "../utils/runtime.js";
 import { AptosApiError } from "../errors/index.js";
+import { hasCredentials, withoutCredentials } from "./credentials.js";
 
 /**
  * Sends a request using the specified options and returns the response.
@@ -70,8 +71,6 @@ export async function request<Req, Res>(options: ClientRequest<Req>, client: Cli
 
 const HTTP_STATUS_GONE = 410;
 
-const CREDENTIAL_HEADERS = new Set(["authorization", "cookie", "x-api-key"]);
-
 const warnedArchivalEndpoints = new Set<string>();
 
 type ArchivalRetryTarget = {
@@ -80,18 +79,12 @@ type ArchivalRetryTarget = {
 };
 
 /**
- * Registrable domain, approximated as the last two labels.
- * Hosts under a multi-part suffix like `co.uk` compare equal.
- */
-function siteOf(hostname: string): string {
-  return hostname.toLowerCase().split(".").slice(-2).join(".");
-}
-
-/**
  * Validates the archival endpoint advertised in a pruning error, returning undefined if it is unusable.
  *
  * The endpoint is chosen by the node rather than the caller, so it must be an absolute http(s) URL that does
- * not downgrade an https request, and credentials are only forwarded to it when it is same-site.
+ * not downgrade an https request, and credentials are only forwarded to it when it has the same origin
+ * (scheme, host and port) as the original request. Comparing hostname suffixes is not safe: hosts under a
+ * shared suffix such as `vercel.app` or `co.uk`, or unrelated IP addresses, can belong to different parties.
  */
 function resolveArchivalRetryTarget(originalUrl: string, responseData: any): ArchivalRetryTarget | undefined {
   const advertisedEndpoint = responseData?.archival_endpoint;
@@ -117,33 +110,7 @@ function resolveArchivalRetryTarget(originalUrl: string, responseData: any): Arc
 
   return {
     url: advertisedEndpoint.replace(/\/+$/, ""),
-    forwardCredentials: siteOf(archivalUrl.hostname) === siteOf(originUrl.hostname),
-  };
-}
-
-function hasCredentials(overrides: AptosRequest["overrides"]): boolean {
-  if (!overrides) {
-    return false;
-  }
-  if (overrides.API_KEY || overrides.AUTH_TOKEN) {
-    return true;
-  }
-  return Object.keys(overrides.HEADERS ?? {}).some((name) => CREDENTIAL_HEADERS.has(name.toLowerCase()));
-}
-
-function withoutCredentials(overrides: AptosRequest["overrides"]): AptosRequest["overrides"] {
-  if (!overrides) {
-    return overrides;
-  }
-  const { API_KEY, AUTH_TOKEN, HEADERS, ...rest } = overrides;
-  if (!HEADERS) {
-    return rest;
-  }
-  return {
-    ...rest,
-    HEADERS: Object.fromEntries(
-      Object.entries(HEADERS).filter(([name]) => !CREDENTIAL_HEADERS.has(name.toLowerCase())),
-    ),
+    forwardCredentials: archivalUrl.origin === originUrl.origin,
   };
 }
 
@@ -154,7 +121,7 @@ function warnOnceAboutDroppedCredentials(originalUrl: string, archivalUrl: strin
   warnedArchivalEndpoints.add(archivalUrl);
   console.warn(
     `[Aptos SDK] ${originalUrl} reported pruned data and advertised the archival endpoint ${archivalUrl}. ` +
-      "Retrying there without credentials because it is not on the same site. If that endpoint requires " +
+      "Retrying there without credentials because it is not the same origin as the node. If that endpoint requires " +
       "authentication, set it as your `fullnode` URL, or disable this retry with `archivalFallback: false`.",
   );
 }
