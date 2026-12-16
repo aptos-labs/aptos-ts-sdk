@@ -46,12 +46,16 @@ export enum TypeTagVariants {
   U16 = 8,
   U32 = 9,
   U256 = 10,
-  I8 = 11,
-  I16 = 12,
-  I32 = 13,
-  I64 = 14,
-  I128 = 15,
-  I256 = 16,
+  // NOTE: Added in bytecode version v8. Function type tags are not supported by the SDK yet, but the
+  // index is reserved here so that the variants after it line up with aptos-core. Do not reorder!
+  Function = 11,
+  // NOTE: Added in bytecode version v9, do not reorder!
+  I8 = 12,
+  I16 = 13,
+  I32 = 14,
+  I64 = 15,
+  I128 = 16,
+  I256 = 17,
   Reference = 254, // This is specifically a placeholder and does not represent a real type
   Generic = 255, // This is specifically a placeholder and does not represent a real type
 }
