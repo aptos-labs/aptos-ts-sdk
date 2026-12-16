@@ -150,10 +150,10 @@ describe("TypeTagParser", () => {
 
     typeTagParserError("0x1::tag::Tag<u8<u8>>", TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments, "u8");
 
-    // TODO: These errors are not clear
-    typeTagParserError("0x1::tag::Tag<u8><u8>", TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments, "u8");
-    typeTagParserError("0x1<u8>::tag::Tag<u8>", TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments, "u8");
-    typeTagParserError("0x1::tag<u8>::Tag<u8>", TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments, "u8");
+    // Nothing but ',' or '>' may follow a closing '>'
+    typeTagParserError("0x1::tag::Tag<u8><u8>", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+    typeTagParserError("0x1<u8>::tag::Tag<u8>", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+    typeTagParserError("0x1::tag<u8>::Tag<u8>", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
 
     // Invalid type tags without arguments
     // TODO: Message could be clearer
@@ -351,5 +351,74 @@ describe("TypeTagParser", () => {
     expect(() => parseTypeTag("i8<u8>")).toThrow(TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments);
     expect(() => parseTypeTag("i64<i32>")).toThrow(TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments);
     expect(() => parseTypeTag("i128<u128>")).toThrow(TypeTagParserErrorType.UnexpectedPrimitiveTypeArguments);
+  });
+
+  describe("matches aptos-core's type grammar", () => {
+    test("rejects text after a closing '>'", () => {
+      typeTagParserError("0x1::coin::<u8>Coin", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+      typeTagParserError("0x1::a::B<u8>C", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+      typeTagParserError("vector<u8>u8", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+      typeTagParserError("0x1::a::B<0x1::a::C<u8>D, u8>", TypeTagParserErrorType.UnexpectedCharacterAfterTypeArguments);
+      // Whitespace, ',' and '>' after a closing '>' are still fine
+      expect(parseTypeTag(`${TAG_STRUCT_NAME}<${TAG_STRUCT_NAME}<u8>, u8> `)).toEqual(
+        structTagType([structTagType([new TypeTagU8()]), new TypeTagU8()]),
+      );
+    });
+
+    test("accepts short struct addresses", () => {
+      const expected = new TypeTagStruct(
+        new StructTag(
+          AccountAddress.fromString("0xcafe", { maxMissingChars: 63 }),
+          new Identifier("m"),
+          new Identifier("S"),
+          [],
+        ),
+      );
+      expect(parseTypeTag("0xcafe::m::S")).toEqual(expected);
+      expect(parseTypeTag("vector<0xcafe::m::S>")).toEqual(new TypeTagVector(expected));
+      expect(parseTypeTag(`0x${"00".repeat(30)}cafe::m::S`)).toEqual(expected);
+      expect(() => parseTypeTag("0xzz::m::S")).toThrow(TypeTagParserErrorType.InvalidAddress);
+    });
+
+    test("rejects invalid identifiers", () => {
+      typeTagParserError("0x1::1abc::S", TypeTagParserErrorType.InvalidModuleNameCharacter);
+      typeTagParserError("0x1::_::S", TypeTagParserErrorType.InvalidModuleNameCharacter);
+      typeTagParserError("0x1::m::9S", TypeTagParserErrorType.InvalidStructNameCharacter);
+      typeTagParserError("0x1::m::_", TypeTagParserErrorType.InvalidStructNameCharacter);
+      typeTagParserError("0x1::m::", TypeTagParserErrorType.InvalidStructNameCharacter);
+      // Valid identifiers per aptos-core
+      for (const name of ["a", "A1", "_a", "__", "a_b_1", "$x", "a$"]) {
+        expect(parseTypeTag(`0x1::${name}::${name}`).toString()).toEqual(`0x1::${name}::${name}`);
+      }
+    });
+
+    test("only allows a single reference at the top level", () => {
+      typeTagParserError("&&u8", TypeTagParserErrorType.UnexpectedReference, "&u8");
+      typeTagParserError("vector<&u8>", TypeTagParserErrorType.UnexpectedReference, "&u8");
+      typeTagParserError(`${TAG_STRUCT_NAME}<u8, &u8>`, TypeTagParserErrorType.UnexpectedReference, "&u8");
+      typeTagParserError(`${TAG_STRUCT_NAME}<&&u8>`, TypeTagParserErrorType.UnexpectedReference, "&&u8");
+      expect(parseTypeTag("&vector<u8>")).toEqual(new TypeTagReference(new TypeTagVector(new TypeTagU8())));
+    });
+
+    test("rejects type arguments on generic type parameters", () => {
+      expect(() => parseTypeTag("T0<u8>", { allowGenerics: true })).toThrow(
+        TypeTagParserErrorType.UnexpectedGenericTypeArguments,
+      );
+      expect(() => parseTypeTag(`${TAG_STRUCT_NAME}<T0<u8>>`, { allowGenerics: true })).toThrow(
+        TypeTagParserErrorType.UnexpectedGenericTypeArguments,
+      );
+    });
+
+    test("limits type argument nesting", () => {
+      const nested = (depth: number) => `${"vector<".repeat(depth)}u8${">".repeat(depth)}`;
+      expect(parseTypeTag(nested(64)).toString()).toEqual(nested(64));
+      typeTagParserError(nested(65), TypeTagParserErrorType.ExceededMaxNesting);
+      expect(() => parseTypeTag(nested(100_000))).toThrow(TypeTagParserErrorType.ExceededMaxNesting);
+    });
+
+    test("keeps accepting upper-case primitive keywords for backwards compatibility", () => {
+      expect(parseTypeTag("U8")).toEqual(new TypeTagU8());
+      expect(parseTypeTag("VECTOR<U8>")).toEqual(new TypeTagVector(new TypeTagU8()));
+    });
   });
 });

@@ -102,7 +102,9 @@ export class AccountAddress extends Serializable implements TransactionArgument 
         AddressInvalidReason.INCORRECT_NUMBER_OF_BYTES,
       );
     }
-    this.data = input;
+    // Copy so that later mutation of the caller's buffer cannot change this address
+    // (important for shared constants such as `AccountAddress.ONE`).
+    this.data = input.slice();
   }
 
   /**
@@ -210,15 +212,15 @@ export class AccountAddress extends Serializable implements TransactionArgument 
   }
 
   /**
-   * Get the inner data as a Uint8Array.
-   * The inner data is already a Uint8Array, so no conversion takes place.
+   * Get a copy of the inner data as a Uint8Array.
+   * A copy is returned so that mutating the result cannot change this address.
    *
    * @returns Hex data as Uint8Array
    * @group Implementation
    * @category Serialization
    */
   toUint8Array(): Uint8Array {
-    return this.data;
+    return this.data.slice();
   }
 
   /**
