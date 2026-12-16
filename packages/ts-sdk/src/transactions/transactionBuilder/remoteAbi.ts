@@ -77,7 +77,7 @@ import {
 } from "./helpers.js";
 import { MoveFunction, MoveModule } from "../../types/index.js";
 import { warnIfDevelopment } from "../../utils/helpers.js";
-import { memoizeAsync } from "../../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
 import { MoveEnumArgument, MoveStructArgument, StructEnumArgumentParser } from "./structEnumParser.js";
 import { TEXT_ENCODER } from "../../utils/index.js";
 import { isArrayBuffer, isUint8Array } from "../../utils/typeChecks.js";
@@ -185,7 +185,7 @@ export async function fetchModuleAbi(
   moduleName: string,
   aptosConfig: AptosConfig,
 ): Promise<MoveModule | undefined> {
-  const cacheKey = `module-abi-${aptosConfig.network}-${moduleAddress}-${moduleName}`;
+  const cacheKey = endpointCacheKey("module-abi", aptosConfig, [moduleAddress, moduleName]);
 
   return memoizeAsync(
     async () => {
@@ -219,7 +219,7 @@ export async function fetchModuleAbiWithStructs(
   moduleName: string,
   aptosConfig: AptosConfig,
 ): Promise<ModuleAbiBundle> {
-  const cacheKey = `module-abi-bundle-${aptosConfig.network}-${moduleAddress}-${moduleName}`;
+  const cacheKey = endpointCacheKey("module-abi-bundle", aptosConfig, [moduleAddress, moduleName]);
 
   return memoizeAsync(
     async () => {

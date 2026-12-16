@@ -84,7 +84,7 @@ import { Hex } from "../core/hex.js";
 import { CurrentFungibleAssetBalancesBoolExp } from "../types/generated/types.js";
 import { getTableItem } from "./table.js";
 import { APTOS_COIN } from "../utils/index.js";
-import { memoizeAsync } from "../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../utils/memoize.js";
 import { AptosApiError } from "../errors/index.js";
 import { Deserializer, U8, MoveVector } from "../bcs/index.js";
 import { generateTransaction } from "./transactionSubmission.js";
@@ -404,7 +404,7 @@ export async function fetchAndCacheAuthKeyForAddress(args: {
   const { aptosConfig, accountAddress } = args;
   const address = AccountAddress.from(accountAddress);
   const addr = address.toString();
-  const cacheKey = `auth-key-${aptosConfig.fullnode ?? aptosConfig.network}-${addr}`;
+  const cacheKey = endpointCacheKey("auth-key", aptosConfig, [addr]);
   return memoizeAsync(
     async () => {
       try {

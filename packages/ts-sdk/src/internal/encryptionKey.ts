@@ -11,6 +11,7 @@ import { Hex } from "../core/hex.js";
 import { Deserializer } from "../bcs/deserializer.js";
 import { EncryptionKey } from "../core/crypto/encryption/index.js";
 import { getLedgerInfo } from "./general.js";
+import { endpointCacheKey } from "../utils/memoize.js";
 
 interface CachedEncryptionKey {
   epoch: string;
@@ -21,7 +22,7 @@ const encryptionKeyCache = new Map<string, CachedEncryptionKey>();
 
 /**
  * Fetches the encryption key from the fullnode index endpoint, deserializes it,
- * and caches it by fullnode URL (or network label) + epoch. Returns null if the node does not support
+ * and caches it by fullnode URL + epoch. Returns null if the node does not support
  * encrypted transactions.
  *
  * @param args.aptosConfig - Aptos configuration.
@@ -30,7 +31,7 @@ export async function fetchAndCacheEncryptionKey(args: {
   aptosConfig: AptosConfig;
 }): Promise<{ key: EncryptionKey; epoch: bigint } | null> {
   const { aptosConfig } = args;
-  const cacheKey = `encryption-key-${aptosConfig.fullnode ?? aptosConfig.network}`;
+  const cacheKey = endpointCacheKey("encryption-key", aptosConfig);
 
   const ledgerInfo = await getLedgerInfo({ aptosConfig });
 
