@@ -2,7 +2,7 @@ import { AccountAddress, AccountAddressInput } from "../../core/accountAddress.j
 import { MoveModuleBytecode, LedgerVersionArg, AccountData } from "../../types/types.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { getAptosFullNode } from "../../client/index.js";
-import { memoizeAsync } from "../../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
 
 /**
  * Retrieves account information for a specified account address.
@@ -52,7 +52,7 @@ export async function getModule(args: {
 
   return memoizeAsync(
     async () => getModuleInner(args),
-    `module-${args.accountAddress}-${args.moduleName}`,
+    endpointCacheKey("account-module", args.aptosConfig, [args.accountAddress, args.moduleName]),
     1000 * 60 * 5, // 5 minutes
   )();
 }

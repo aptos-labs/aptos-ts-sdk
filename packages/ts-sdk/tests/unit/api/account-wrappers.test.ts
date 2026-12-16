@@ -285,6 +285,35 @@ describe("api/Account", () => {
     );
   });
 
+  it("getAccountCoinAmount does not reuse another node's paired coin lookup", async () => {
+    const pairedCoin = [
+      {
+        vec: [{ account_address: "0x1", module_name: "0x6170746f735f636f696e", struct_name: "0x4170746f73436f696e" }],
+      },
+    ];
+    // Node A has a paired coin for FA_ADDR; node B does not.
+    mockedView
+      .mockResolvedValueOnce(pairedCoin as never)
+      .mockResolvedValueOnce(["1"] as never)
+      .mockResolvedValueOnce([{ vec: [] }] as never)
+      .mockResolvedValueOnce(["2"] as never);
+
+    const apiA = new Account(new AptosConfig({ network: Network.CUSTOM, fullnode: "https://node-a.example/v1" }));
+    const apiB = new Account(new AptosConfig({ network: Network.CUSTOM, fullnode: "https://node-b.example/v1" }));
+    expect(await apiA.getAccountCoinAmount({ accountAddress: ADDR, faMetadataAddress: FA_ADDR })).toBe(1);
+    expect(await apiB.getAccountCoinAmount({ accountAddress: ADDR, faMetadataAddress: FA_ADDR })).toBe(2);
+
+    expect(mockedView).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ payload: expect.objectContaining({ function: "0x1::coin::paired_coin" }) }),
+    );
+    expect(mockedView).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({ function: "0x1::primary_fungible_store::balance" }),
+      }),
+    );
+  });
+
   it("getAccountCoinAmount uses primary_fungible_store::balance when no coin mapping exists", async () => {
     mockedView.mockResolvedValueOnce([{ vec: [] }] as never).mockResolvedValueOnce(["12"] as never);
 
