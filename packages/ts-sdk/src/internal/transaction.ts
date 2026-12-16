@@ -28,7 +28,7 @@ import {
 } from "../types/index.js";
 import { DEFAULT_INDEXER_SYNC_TIMEOUT_SEC, DEFAULT_TXN_TIMEOUT_SEC, ProcessorType } from "../utils/const.js";
 import { sleep } from "../utils/helpers.js";
-import { memoizeAsync } from "../utils/memoize.js";
+import { endpointCacheKey, memoizeAsync } from "../utils/memoize.js";
 import { getIndexerLastSuccessVersion, getProcessorStatus } from "./general.js";
 import { getTableItemsData, getTableItemsMetadata } from "./table.js";
 
@@ -75,7 +75,7 @@ export async function getGasPriceEstimation(args: { aptosConfig: AptosConfig }) 
       });
       return data;
     },
-    `gas-price-${aptosConfig.network}`,
+    endpointCacheKey("gas-price", aptosConfig),
     1000 * 60 * 5, // 5 minutes
   )();
 }
