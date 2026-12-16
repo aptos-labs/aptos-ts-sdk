@@ -120,9 +120,13 @@ describe("isError", () => {
   });
 
   test("rejects other values", () => {
-    for (const value of [undefined, null, "boom", { message: "boom" }, 1]) {
+    for (const value of [undefined, null, "boom", { message: "boom" }, 1, { [Symbol.toStringTag]: "Error" }]) {
       expect(isError(value)).toBe(false);
     }
+  });
+
+  test("accepts everything instanceof Error accepts", () => {
+    expect(isError(Object.create(Error.prototype))).toBe(true);
   });
 
   test("getErrorMessage reads a cross-realm error's message", () => {
