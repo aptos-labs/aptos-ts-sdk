@@ -871,6 +871,9 @@ export class MoveOption<T extends Serializable & EntryFunctionArgument>
     cls: Deserializable<U>,
   ): MoveOption<U> {
     const vector = MoveVector.deserialize(deserializer, cls);
+    if (vector.values.length > 1) {
+      throw new Error(`Invalid MoveOption: expected 0 or 1 elements, got ${vector.values.length}`);
+    }
     return new MoveOption(vector.values[0]);
   }
 }

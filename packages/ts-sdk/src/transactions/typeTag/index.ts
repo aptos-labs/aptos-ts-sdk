@@ -6,6 +6,14 @@ import { Serializable, Serializer } from "../../bcs/serializer.js";
 import { AccountAddress } from "../../core/index.js";
 import { Identifier } from "../instances/identifier.js";
 import { TypeTagVariants } from "../../types/index.js";
+import { MAX_TYPE_TAG_NESTING } from "./limits.js";
+
+/**
+ * Current nesting depth of `TypeTag.deserialize`. Struct type arguments are
+ * deserialized through `deserializer.deserializeVector(TypeTag)`, so the depth cannot be
+ * passed as an argument; deserialization is synchronous, so a module-level counter is safe.
+ */
+let typeTagDeserializeDepth = 0;
 
 /**
  * Represents a type tag in the serialization framework, serving as a base class for various specific type tags.
@@ -36,6 +44,18 @@ export abstract class TypeTag extends Serializable {
   }
 
   static deserialize(deserializer: Deserializer): TypeTag {
+    if (typeTagDeserializeDepth > MAX_TYPE_TAG_NESTING) {
+      throw new Error(`TypeTag nesting exceeds the maximum depth of ${MAX_TYPE_TAG_NESTING}`);
+    }
+    typeTagDeserializeDepth += 1;
+    try {
+      return TypeTag.deserializeVariant(deserializer);
+    } finally {
+      typeTagDeserializeDepth -= 1;
+    }
+  }
+
+  private static deserializeVariant(deserializer: Deserializer): TypeTag {
     const index = deserializer.deserializeUleb128AsU32();
     switch (index) {
       case TypeTagVariants.Bool:

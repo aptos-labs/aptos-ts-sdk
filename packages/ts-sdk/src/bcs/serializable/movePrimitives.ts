@@ -114,18 +114,6 @@ export class Bool extends Serializable implements TransactionArgument {
     serializer.serialize(this);
   }
 
-  /**
-   * Deserializes a U256 value from the provided deserializer.
-   *
-   * @param deserializer - The deserializer instance used to read the U256 data.
-   * @group Implementation
-   * @category BCS
-   */
-
-  deserialize(deserializer: Deserializer) {
-    return new U256(deserializer.deserializeU256());
-  }
-
   static deserialize(deserializer: Deserializer): Bool {
     return new Bool(deserializer.deserializeBool());
   }
