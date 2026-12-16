@@ -7,8 +7,10 @@ import { Hex } from "../core/hex.js";
 
 /**
  * Shared TextDecoder instance for string deserialization to avoid repeated instantiation.
+ * `fatal: true` makes invalid UTF-8 throw instead of being silently replaced with U+FFFD,
+ * matching the Rust `bcs` crate and the Move VM, which reject non-UTF-8 strings.
  */
-const TEXT_DECODER = new TextDecoder();
+const TEXT_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * Maximum allowed length for deserialized byte arrays and strings.
@@ -162,7 +164,11 @@ export class Deserializer {
    */
   deserializeStr(): string {
     const value = this.deserializeBytes();
-    return TEXT_DECODER.decode(value);
+    try {
+      return TEXT_DECODER.decode(value);
+    } catch {
+      throw new Error("Invalid UTF-8 in BCS-encoded string");
+    }
   }
 
   /**
@@ -542,6 +548,13 @@ export class Deserializer {
       }
 
       if ((byte & 0x80) === 0) {
+        // A multi-byte encoding whose final byte is 0 has redundant trailing
+        // zero groups (e.g. [0x80, 0x00] for 0). The Rust `bcs` crate rejects
+        // these as non-canonical, so we do too; otherwise two different byte
+        // strings would decode to the same value.
+        if (shift > 0 && byte === 0) {
+          throw new Error("Non-canonical uleb128 encoding for uint32 value");
+        }
         break;
       }
 
@@ -550,7 +563,7 @@ export class Deserializer {
 
     // If we read MAX_ULEB128_BYTES and the last byte still had its continuation
     // bit set, another byte is signaled that a u32 cannot hold, so the encoding
-    // is malformed. This also rejects non-canonical zero-padded encodings.
+    // is malformed.
     if (bytesRead === MAX_ULEB128_BYTES && (lastByte & 0x80) !== 0) {
       throw new Error("Malformed uleb128 encoding for uint32 value");
     }
