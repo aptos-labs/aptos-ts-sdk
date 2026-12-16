@@ -37,6 +37,29 @@ describe("core/crypto/keyless — on-chain config and JWK fetch", () => {
     expect(mock.requests.some((r) => r.url?.includes("Groth16VerificationKey"))).toBe(true);
   });
 
+  it("getKeylessConfig and getKeylessJWKs cache per fullnode, not per network label", async () => {
+    const a = createMockClient({ network: Network.CUSTOM, fullnode: "https://node-a.example/v1" });
+    const b = createMockClient({ network: Network.CUSTOM, fullnode: "https://node-b.example/v1" });
+    installKeylessMocks(a);
+    installKeylessMocks(b);
+
+    await getKeylessConfig({ aptosConfig: a.config });
+    await getKeylessJWKs({ aptosConfig: a.config });
+    const aRequests = a.requests.length;
+    expect(aRequests).toBeGreaterThan(0);
+
+    // Same config: served from cache.
+    await getKeylessConfig({ aptosConfig: a.config });
+    await getKeylessJWKs({ aptosConfig: a.config });
+    expect(a.requests).toHaveLength(aRequests);
+
+    // A different node must be queried itself rather than reuse node A's data.
+    await getKeylessConfig({ aptosConfig: b.config });
+    await getKeylessJWKs({ aptosConfig: b.config });
+    expect(b.requests.length).toBeGreaterThan(0);
+    expect(b.requests.every((r) => r.url?.startsWith("https://node-b.example/v1"))).toBe(true);
+  });
+
   it("KeylessConfiguration.create maps on-chain resource shapes", () => {
     const config = KeylessConfiguration.create(
       {

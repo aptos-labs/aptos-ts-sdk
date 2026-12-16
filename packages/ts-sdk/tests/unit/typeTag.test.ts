@@ -24,6 +24,7 @@ import {
   TypeTagGeneric,
   TypeTagReference,
   Deserializer,
+  TypeTagVariants,
   Serializer,
   parseTypeTag,
 } from "../../src/index.js";
@@ -310,5 +311,26 @@ describe("Deserialize TypeTags", () => {
     expect(deserialized.value.moduleName.identifier).toEqual("some_module");
     expect(deserialized.value.name.identifier).toEqual("SomeResource");
     expect(deserialized.value.typeArgs.length).toEqual(0);
+  });
+
+  it("rejects TypeTags nested deeper than the limit instead of overflowing the stack", () => {
+    // 0x06 is the vector variant, so a long run of 0x06 bytes is vector<vector<...>>.
+    const deep = new Uint8Array(200_000).fill(TypeTagVariants.Vector);
+    expect(() => TypeTag.deserialize(new Deserializer(deep))).toThrow(
+      "TypeTag nesting exceeds the maximum depth of 64",
+    );
+
+    const nested = (depth: number) => {
+      const bytes = new Uint8Array(depth + 1).fill(TypeTagVariants.Vector);
+      bytes[depth] = TypeTagVariants.U8;
+      return bytes;
+    };
+    expect(TypeTag.deserialize(new Deserializer(nested(64))).toString()).toEqual(
+      `${"vector<".repeat(64)}u8${">".repeat(64)}`,
+    );
+    expect(() => TypeTag.deserialize(new Deserializer(nested(65)))).toThrow("TypeTag nesting exceeds");
+
+    // The depth counter is reset after a failure, so later calls still work.
+    expect(TypeTag.deserialize(new Deserializer(nested(64))).isVector()).toBe(true);
   });
 });
