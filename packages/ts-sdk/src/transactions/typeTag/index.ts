@@ -60,6 +60,10 @@ export abstract class TypeTag extends Serializable {
         return TypeTagU32.load(deserializer);
       case TypeTagVariants.U256:
         return TypeTagU256.load(deserializer);
+      case TypeTagVariants.Function:
+        throw new Error(
+          `Function type tags (TypeTag variant index ${TypeTagVariants.Function}) are not supported by the SDK`,
+        );
       case TypeTagVariants.I8:
         return TypeTagI8.load(deserializer);
       case TypeTagVariants.I16:
