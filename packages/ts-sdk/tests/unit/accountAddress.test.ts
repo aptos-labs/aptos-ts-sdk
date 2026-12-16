@@ -426,4 +426,19 @@ describe("AccountAddress serialization and deserialization", () => {
     ]);
     expect(deserializedAddress.toUint8Array()).toEqual(bytes);
   });
+
+  it("does not share its internal buffer with callers", () => {
+    // Mutating the array returned by toUint8Array() must not change the address.
+    const exported = AccountAddress.ONE.toUint8Array();
+    exported[31] = 7;
+    expect(AccountAddress.ONE.toString()).toEqual("0x1");
+    expect(AccountAddress.from("0x1").equals(AccountAddress.ONE)).toBe(true);
+
+    // Mutating the array passed to the constructor must not change the address either.
+    const input = new Uint8Array(32);
+    input[31] = 2;
+    const address = new AccountAddress(input);
+    input[31] = 3;
+    expect(address.toString()).toEqual("0x2");
+  });
 });

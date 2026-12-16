@@ -336,4 +336,48 @@ describe("BCS Deserializer", () => {
     expect(deserializedMoveStructB.description).toEqual("789");
     expect(deserializedMoveStructB.vectorU8).toEqual([9, 10, 11, 12]);
   });
+
+  it("rejects non-canonical uleb128 encodings with redundant trailing zero groups", () => {
+    // [0x80, 0x00] would otherwise decode to 0, a second encoding of the canonical [0x00].
+    for (const bytes of [
+      [0x80, 0x00],
+      [0x81, 0x00],
+      [0x81, 0x80, 0x00],
+      [0x81, 0x80, 0x80, 0x80, 0x00],
+    ]) {
+      expect(() => new Deserializer(new Uint8Array(bytes)).deserializeUleb128AsU32()).toThrow(
+        "Non-canonical uleb128 encoding for uint32 value",
+      );
+    }
+    // The same check guards lengths of strings, byte arrays and vectors.
+    expect(() => new Deserializer(new Uint8Array([0x80, 0x00])).deserializeStr()).toThrow("Non-canonical");
+    // Canonical multi-byte encodings still work.
+    expect(new Deserializer(new Uint8Array([0x80, 0x01])).deserializeUleb128AsU32()).toEqual(128);
+    expect(new Deserializer(new Uint8Array([0x00])).deserializeUleb128AsU32()).toEqual(0);
+  });
+
+  it("round-trips uleb128 values through the serializer", () => {
+    for (const value of [0, 1, 127, 128, 16383, 16384, 2 ** 21, 2 ** 28, 4294967295]) {
+      const serializer = new Serializer();
+      serializer.serializeU32AsUleb128(value);
+      const deserializer = new Deserializer(serializer.toUint8Array());
+      expect(deserializer.deserializeUleb128AsU32()).toEqual(value);
+      expect(deserializer.remaining()).toEqual(0);
+    }
+  });
+
+  it("rejects strings that are not valid UTF-8", () => {
+    for (const bytes of [
+      [2, 0xff, 0xfe],
+      [1, 0x80],
+      [2, 0xc3, 0x28],
+      [3, 0xed, 0xa0, 0x80], // UTF-16 surrogate encoded as UTF-8
+    ]) {
+      expect(() => new Deserializer(new Uint8Array(bytes)).deserializeStr()).toThrow(
+        "Invalid UTF-8 in BCS-encoded string",
+      );
+    }
+    // Valid multi-byte UTF-8 still decodes.
+    expect(new Deserializer(new Uint8Array([4, 0xf0, 0x9f, 0x98, 0x80])).deserializeStr()).toEqual("\u{1F600}");
+  });
 });

@@ -716,4 +716,24 @@ describe("Tests for the Serializable class", () => {
       expect(() => MoveVector.Address(["0xgg"])).toThrow();
     });
   });
+
+  describe("MoveOption.deserialize", () => {
+    it("deserializes none and some", () => {
+      expect(MoveOption.deserialize(new Deserializer(new Uint8Array([0])), U8).isSome()).toBe(false);
+      expect(MoveOption.deserialize(new Deserializer(new Uint8Array([1, 5])), U8).unwrap().value).toEqual(5);
+    });
+
+    it("rejects an option with more than one element instead of dropping the extras", () => {
+      expect(() => MoveOption.deserialize(new Deserializer(new Uint8Array([2, 5, 6])), U8)).toThrow(
+        "Invalid MoveOption: expected 0 or 1 elements, got 2",
+      );
+    });
+  });
+
+  describe("Bool", () => {
+    it("has no instance deserialize method that returns a U256", () => {
+      expect((new Bool(true) as unknown as Record<string, unknown>).deserialize).toBeUndefined();
+      expect(Bool.deserialize(new Deserializer(new Uint8Array([1]))).value).toBe(true);
+    });
+  });
 });
