@@ -561,7 +561,10 @@ function decodeUnpaddedBase64(input: string, alphabet: string, checkTrailingBits
 
 /** passkey-types `Bytes::try_from(&str)`: base64url first, then standard base64, trailing `=` ignored. */
 function decodeWebAuthnChallenge(challenge: string): Uint8Array | undefined {
-  const unpadded = challenge.replace(/=+$/, "");
+  // Strip trailing "=" with a loop rather than /=+$/, which is quadratic on long runs of "=".
+  let end = challenge.length;
+  while (end > 0 && challenge.charCodeAt(end - 1) === 0x3d) end -= 1;
+  const unpadded = challenge.slice(0, end);
   return (
     decodeUnpaddedBase64(unpadded, BASE64URL_ALPHABET, false) ?? decodeUnpaddedBase64(unpadded, BASE64_ALPHABET, true)
   );
