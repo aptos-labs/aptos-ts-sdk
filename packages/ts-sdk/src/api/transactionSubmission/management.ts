@@ -13,6 +13,11 @@ export class TransactionManagement extends EventEmitter<TransactionWorkerEvents>
 
   transactionWorker!: TransactionWorker;
 
+  /**
+   * One worker per sender address, so batches for the same sender share a sequence number manager.
+   */
+  private readonly workers = new Map<string, TransactionWorker>();
+
   readonly config: AptosConfig;
 
   /**
@@ -50,8 +55,10 @@ export class TransactionManagement extends EventEmitter<TransactionWorkerEvents>
   }
 
   /**
-   * Initializes the transaction worker using the provided sender account and begins listening for events.
-   * This function is essential for setting up the transaction processing environment.
+   * Selects the transaction worker for the provided sender account, creating it, starting it and listening for its
+   * events the first time the sender is seen (or restarting it if it was stopped).
+   * Later calls for the same sender reuse the same worker, so new payloads are queued behind the earlier ones
+   * instead of reusing their sequence numbers.
    *
    * @param args - The arguments for starting the transaction worker.
    * @param args.sender - The sender account to sign and submit the transaction.
@@ -77,11 +84,15 @@ export class TransactionManagement extends EventEmitter<TransactionWorkerEvents>
    */
   private start(args: { sender: Account }): void {
     const { sender } = args;
-    this.account = sender;
-    this.transactionWorker = new TransactionWorker(this.config, sender);
-
-    this.transactionWorker.start();
-    this.registerToEvents();
+    const key = sender.accountAddress.toStringLong();
+    const existing = this.workers.get(key);
+    this.transactionWorker = existing ?? new TransactionWorker(this.config, sender);
+    this.account = this.transactionWorker.account;
+    if (!existing) {
+      this.workers.set(key, this.transactionWorker);
+      this.registerToEvents();
+    }
+    if (!this.transactionWorker.started) this.transactionWorker.start();
   }
 
   /**
@@ -188,6 +199,10 @@ export class TransactionManagement extends EventEmitter<TransactionWorkerEvents>
    * and submitted to chain.
    * Note that this process is best for submitting multiple transactions that
    * don't rely on each other, i.e. batch funds, batch token mints, etc.
+   *
+   * Calling this again for the same sender (by address) adds the payloads to that sender's existing worker, so they
+   * are sent after the earlier ones with fresh sequence numbers. The account used to sign is the one passed in the
+   * first call for that address.
    *
    * If any worker failure, the functions throws an error.
    *

@@ -35,7 +35,7 @@ export enum TransactionWorkerEventsEnum {
   TransactionExecuted = "transactionExecuted",
   // fired if a single transaction fails in execution
   TransactionExecutionFailed = "transactionExecutionFailed",
-  // fired when the worker has finished its job / when the queue has been emptied
+  // fired when every pushed payload has been sent (or failed to send) and every sent transaction has been checked
   ExecutionFinish = "executionFinish",
 }
 
@@ -79,19 +79,32 @@ export type SuccessEventData = {
 export type FailureEventData = {
   message: string;
   error: string;
+  /**
+   * For `transactionSendFailed`: the payload that could not be sent, so it can be pushed again.
+   */
+  payload?: InputGenerateTransactionPayloadData;
+  /**
+   * For `transactionSendFailed`: the options the payload was pushed with.
+   */
+  options?: InputGenerateTransactionOptions;
+  /**
+   * The sequence number the transaction was built with, if one had been assigned.
+   */
+  sequenceNumber?: bigint;
 };
 
 /**
  * TransactionWorker provides a simple framework for receiving payloads to be processed.
  *
- * Once one `start()` the process and pushes a new transaction, the worker acquires
- * the current account's next sequence number (by using the AccountSequenceNumber class),
+ * Once one `start()` the process and pushes a new transaction, the worker takes the payload off the queue,
+ * acquires the current account's next sequence number (by using the AccountSequenceNumber class),
  * generates a signed transaction and pushes an async submission process into the `outstandingTransactions` queue.
- * At the same time, the worker processes transactions by reading the `outstandingTransactions` queue
- * and submits the next transaction to chain, it
+ * Payloads pushed at any time while the worker is running are picked up.
+ * At the same time, the worker processes transactions by reading the `outstandingTransactions` queue, it
  * 1) waits for resolution of the submission process or get pre-execution validation error
  * and 2) waits for the resolution of the execution process or get an execution error.
- * The worker fires events for any submission and/or execution success and/or failure.
+ * The worker fires events for any submission and/or execution success and/or failure. A payload that cannot be
+ * built or submitted fires `TransactionSendFailed` (with the payload attached) and the worker moves on to the next one.
  * @group Implementation
  * @category Transactions
  */
@@ -144,6 +157,85 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
   executedTransactions: Array<[string, bigint, any]> = [];
 
   /**
+   * Incremented by `stop()` so loops started by an earlier `start()` exit.
+   */
+  private generation = 0;
+
+  /**
+   * Payloads pushed with `push()` that have not yet been submitted or reported as failed.
+   */
+  private unsubmittedPayloads = 0;
+
+  /**
+   * Whether `processTransactions` is currently checking a batch of submitted transactions.
+   */
+  private processingBatch = false;
+
+  /**
+   * Number of transactions handled since the last `ExecutionFinish` event.
+   */
+  private handledSinceFinish = 0;
+
+  /**
+   * Emits an event, ignoring errors thrown by listeners so they cannot break the worker's loops.
+   * @private
+   */
+  private safeEmit<T extends keyof TransactionWorkerEvents>(
+    event: T,
+    data: Parameters<TransactionWorkerEvents[T]>[0],
+  ): void {
+    try {
+      (this.emit as (e: T, d: typeof data) => boolean)(event, data);
+    } catch {
+      // Listener errors are the caller's concern and must not stop transaction processing.
+    }
+  }
+
+  /**
+   * Emits `ExecutionFinish` once every pushed payload has been sent or has failed and every sent
+   * transaction has been checked.
+   * @private
+   */
+  private maybeEmitExecutionFinish(): void {
+    if (
+      this.handledSinceFinish === 0 ||
+      this.unsubmittedPayloads > 0 ||
+      this.processingBatch ||
+      !this.transactionsQueue.isEmpty() ||
+      !this.outstandingTransactions.isEmpty()
+    ) {
+      return;
+    }
+    const handled = this.handledSinceFinish;
+    this.handledSinceFinish = 0;
+    this.safeEmit(TransactionWorkerEventsEnum.ExecutionFinish, {
+      message: `execute ${handled} transactions finished`,
+    });
+  }
+
+  /**
+   * Reports a payload that could not be sent and lets `ExecutionFinish` fire if it was the last one.
+   * @private
+   */
+  private reportSendFailure(
+    error: any,
+    payload: InputGenerateTransactionPayloadData,
+    options: InputGenerateTransactionOptions | undefined,
+    sequenceNumber: bigint | undefined,
+  ): void {
+    if (sequenceNumber !== undefined) {
+      this.addToTransactionHistory(this.sentTransactions, ["rejected", sequenceNumber, error]);
+    }
+    this.safeEmit(TransactionWorkerEventsEnum.TransactionSendFailed, {
+      message: `failed to commit transaction ${this.sentTransactions.length} with error ${error}`,
+      error,
+      payload,
+      options,
+      sequenceNumber,
+    });
+  }
+
+  /**
    * Adds a transaction to the history array while enforcing the maximum size limit.
    * Removes the oldest entries when the limit is exceeded.
    * @private
@@ -164,26 +256,24 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
   private trackTransactionSubmission(
     pendingTransaction: Promise<PendingTransactionResponse>,
     sequenceNumber: bigint,
+    payload: InputGenerateTransactionPayloadData,
+    options: InputGenerateTransactionOptions | undefined,
   ): void {
-    const notification = pendingTransaction.then(
+    pendingTransaction.then(
       (transaction) => {
         this.addToTransactionHistory(this.sentTransactions, [transaction.hash, sequenceNumber, null]);
-        this.emit(TransactionWorkerEventsEnum.TransactionSent, {
+        this.safeEmit(TransactionWorkerEventsEnum.TransactionSent, {
           message: `transaction hash ${transaction.hash} has been committed to chain`,
           transactionHash: transaction.hash,
         });
       },
       (error) => {
-        this.addToTransactionHistory(this.sentTransactions, ["rejected", sequenceNumber, error]);
-        this.emit(TransactionWorkerEventsEnum.TransactionSendFailed, {
-          message: `failed to commit transaction ${this.sentTransactions.length} with error ${error}`,
-          error,
-        });
+        // The chain did not accept this sequence number; later ones would wait behind the gap forever,
+        // so re-sync with the chain before handing out more.
+        this.accountSequnceNumber.resync(sequenceNumber);
+        this.reportSendFailure(error, payload, options, sequenceNumber);
       },
     );
-    // Event listeners are user-provided and must not create an unhandled rejection
-    // in this detached notification chain.
-    notification.catch(() => {});
   }
 
   /**
@@ -194,8 +284,8 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
    * @param maxWaitTime - The maximum wait time to wait before re-syncing the sequence number to the current on-chain state,
    * default is 30 seconds.
    * @param maximumInFlight - The maximum number of transactions that can be submitted per account, default is 100.
-   * @param sleepTime - The time to wait in seconds before re-evaluating if the maximum number of transactions are in flight,
-   * default is 10 seconds.
+   * @param sleepTime - The time to wait in milliseconds between on-chain sequence number checks while the maximum number
+   * of transactions are in flight, default is 250 milliseconds.
    * @group Implementation
    * @category Transactions
    */
@@ -204,7 +294,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
     account: Account,
     maxWaitTime: number = 30,
     maximumInFlight: number = 100,
-    sleepTime: number = 10,
+    sleepTime: number = 250,
   ) {
     super();
     this.aptosConfig = aptosConfig;
@@ -220,85 +310,124 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
   }
 
   /**
-   * Submits the next transaction for the account by generating it with the current sequence number
-   * and adding it to the outstanding transaction queue for processing.
-   * This function continues to submit transactions until there are no more to process.
+   * Takes payloads off the transactions queue one at a time, assigns each the account's next sequence number,
+   * generates and signs the transaction and submits it, adding the pending submission to the outstanding
+   * transaction queue for processing. Waits for new payloads when the queue is empty and runs until `stop()`.
    *
-   * @throws {Error} Throws an error if the transaction submission fails.
+   * A payload that cannot be built or submitted (including a failed sequence number lookup) emits
+   * `TransactionSendFailed` with the payload attached; its sequence number is given back so no gap is left,
+   * and the loop continues with the next payload. This method does not throw.
+   *
    * @event TransactionWorkerEventsEnum.TransactionSent - Emitted when a transaction is sent to the chain.
    * @event TransactionWorkerEventsEnum.TransactionSendFailed - Emitted when a transaction fails to send.
    * @group Implementation
    * @category Transactions
    */
   async submitNextTransaction() {
-    try {
-      while (true) {
-        const sequenceNumber = await this.accountSequnceNumber.nextSequenceNumber();
-        if (sequenceNumber === null) return;
-        const transaction = await this.generateNextTransaction(this.account, sequenceNumber);
-        if (!transaction) return;
-        const pendingTransaction = signAndSubmitTransaction({
-          aptosConfig: this.aptosConfig,
-          transaction,
-          signer: this.account,
-        });
-        this.trackTransactionSubmission(pendingTransaction, sequenceNumber);
-        await this.outstandingTransactions.enqueue([pendingTransaction, sequenceNumber]);
-      }
-    } catch (error: any) {
-      if (error instanceof AsyncQueueCancelledError) {
+    const { generation } = this;
+    while (this.generation === generation) {
+      let transactionData: InputGenerateTransactionPayloadData;
+      let options: InputGenerateTransactionOptions | undefined;
+      try {
+        [transactionData, options] = await this.transactionsQueue.dequeue();
+      } catch {
+        // The queue was cancelled by `stop()`.
         return;
       }
-      throw new Error(`Submit transaction failed for ${this.account.accountAddress.toString()} with error ${error}`);
+      if (this.generation !== generation) return;
+      try {
+        await this.submitPayload(transactionData, options, generation);
+      } finally {
+        if (this.generation === generation) {
+          if (this.unsubmittedPayloads > 0) this.unsubmittedPayloads -= 1;
+          this.maybeEmitExecutionFinish();
+        }
+      }
     }
   }
 
   /**
+   * Assigns a sequence number to one payload, builds and submits it. Never throws.
+   * @private
+   */
+  private async submitPayload(
+    transactionData: InputGenerateTransactionPayloadData,
+    options: InputGenerateTransactionOptions | undefined,
+    generation: number,
+  ): Promise<void> {
+    let sequenceNumber: bigint | null = null;
+    let transaction: SimpleTransaction;
+    try {
+      sequenceNumber = await this.accountSequnceNumber.nextSequenceNumber();
+      if (sequenceNumber === null) {
+        throw new Error(`Unable to get a sequence number for ${this.account.accountAddress.toString()}`);
+      }
+      transaction = await this.buildTransaction(transactionData, options, sequenceNumber);
+    } catch (error: any) {
+      if (sequenceNumber !== null) this.accountSequnceNumber.releaseSequenceNumber(sequenceNumber);
+      this.handledSinceFinish += 1;
+      this.reportSendFailure(error, transactionData, options, sequenceNumber ?? undefined);
+      return;
+    }
+    if (this.generation !== generation) {
+      // Stopped while this payload was being prepared: do not send it.
+      this.accountSequnceNumber.releaseSequenceNumber(sequenceNumber);
+      return;
+    }
+    const pendingTransaction = signAndSubmitTransaction({
+      aptosConfig: this.aptosConfig,
+      transaction,
+      signer: this.account,
+    });
+    this.trackTransactionSubmission(pendingTransaction, sequenceNumber, transactionData, options);
+    this.outstandingTransactions.enqueue([pendingTransaction, sequenceNumber]);
+  }
+
+  /**
    * Reads the outstanding transaction queue and checks each successfully submitted transaction's execution status.
+   * Runs concurrently with `submitNextTransaction` until `stop()`. This method does not throw.
    *
-   * @throws {Error} Throws an error if the process execution fails.
    * @event TransactionWorkerEventsEnum.TransactionExecuted - Emitted when a transaction executes successfully.
    * @event TransactionWorkerEventsEnum.TransactionExecutionFailed - Emitted when a transaction fails during execution.
-   * @event TransactionWorkerEventsEnum.ExecutionFinish - Emitted when the execution of transactions is complete.
+   * @event TransactionWorkerEventsEnum.ExecutionFinish - Emitted once every pushed payload has been sent (or failed)
+   * and every sent transaction has been checked.
    * @group Implementation
    * @category Transactions
    */
   async processTransactions() {
-    try {
-      while (true) {
-        const awaitingTransactions = [];
-        const sequenceNumbers = [];
-        let [pendingTransaction, sequenceNumber] = await this.outstandingTransactions.dequeue();
-
-        awaitingTransactions.push(pendingTransaction);
-        sequenceNumbers.push(sequenceNumber);
-
-        while (!this.outstandingTransactions.isEmpty()) {
-          [pendingTransaction, sequenceNumber] = await this.outstandingTransactions.dequeue();
-
-          awaitingTransactions.push(pendingTransaction);
-          sequenceNumbers.push(sequenceNumber);
-        }
-        // send awaiting transactions to chain
-        const sentTransactions = await Promise.allSettled(awaitingTransactions);
-        for (let i = 0; i < sentTransactions.length && i < sequenceNumbers.length; i += 1) {
-          // check sent transaction status
-          const sentTransaction = sentTransactions[i];
-          sequenceNumber = sequenceNumbers[i];
-          if (sentTransaction.status === promiseFulfilledStatus) {
-            // check sent transaction execution
-            await this.checkTransaction(sentTransaction, sequenceNumber);
-          }
-        }
-        this.emit(TransactionWorkerEventsEnum.ExecutionFinish, {
-          message: `execute ${sentTransactions.length} transactions finished`,
-        });
-      }
-    } catch (error: any) {
-      if (error instanceof AsyncQueueCancelledError) {
+    const { generation } = this;
+    while (this.generation === generation) {
+      const batch: Array<[Promise<PendingTransactionResponse>, bigint]> = [];
+      try {
+        batch.push(await this.outstandingTransactions.dequeue());
+      } catch {
+        // The queue was cancelled by `stop()`.
         return;
       }
-      throw new Error(`Process execution failed for ${this.account.accountAddress.toString()} with error ${error}`);
+      this.processingBatch = true;
+      try {
+        while (!this.outstandingTransactions.isEmpty()) {
+          batch.push(await this.outstandingTransactions.dequeue());
+        }
+        const sentTransactions = await Promise.allSettled(batch.map(([pending]) => pending));
+        for (let i = 0; i < sentTransactions.length; i += 1) {
+          const sentTransaction = sentTransactions[i];
+          if (sentTransaction.status === promiseFulfilledStatus) {
+            try {
+              await this.checkTransaction(sentTransaction, batch[i][1]);
+            } catch {
+              // checkTransaction reports execution failures through events; nothing else to do here.
+            }
+          }
+        }
+      } catch {
+        // The queue was cancelled by `stop()` while draining it.
+      } finally {
+        this.handledSinceFinish += batch.length;
+        this.processingBatch = false;
+      }
+      if (this.generation !== generation) return;
+      this.maybeEmitExecutionFinish();
     }
   }
 
@@ -324,7 +453,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
             sequenceNumber,
             null,
           ]);
-          this.emit(TransactionWorkerEventsEnum.TransactionExecuted, {
+          this.safeEmit(TransactionWorkerEventsEnum.TransactionExecuted, {
             message: `transaction hash ${executedTransaction.value.hash} has been executed on chain`,
             transactionHash: sentTransaction.value.hash,
           });
@@ -335,7 +464,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
             sequenceNumber,
             executedTransaction.reason,
           ]);
-          this.emit(TransactionWorkerEventsEnum.TransactionExecutionFailed, {
+          this.safeEmit(TransactionWorkerEventsEnum.TransactionExecutionFailed, {
             message: `failed to execute transaction ${this.executedTransactions.length} with error ${executedTransaction.reason}`,
             error: executedTransaction.reason,
           });
@@ -363,6 +492,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
     transactionData: InputGenerateTransactionPayloadData,
     options?: InputGenerateTransactionOptions,
   ): Promise<void> {
+    this.unsubmittedPayloads += 1;
     this.transactionsQueue.enqueue([transactionData, options]);
   }
 
@@ -378,6 +508,19 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
   async generateNextTransaction(account: Account, sequenceNumber: bigint): Promise<SimpleTransaction | undefined> {
     if (this.transactionsQueue.isEmpty()) return undefined;
     const [transactionData, options] = await this.transactionsQueue.dequeue();
+    return this.buildTransaction(transactionData, options, sequenceNumber, account);
+  }
+
+  /**
+   * Builds the transaction for one payload with the given sequence number.
+   * @private
+   */
+  private buildTransaction(
+    transactionData: InputGenerateTransactionPayloadData,
+    options: InputGenerateTransactionOptions | undefined,
+    sequenceNumber: bigint,
+    account: Account = this.account,
+  ): Promise<SimpleTransaction> {
     return generateTransaction({
       aptosConfig: this.aptosConfig,
       sender: account.accountAddress,
@@ -387,25 +530,36 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
   }
 
   /**
-   * Starts transaction submission and processing by executing tasks from the queue until it is cancelled.
+   * Starts transaction submission and processing by running the queued tasks concurrently until the worker is
+   * stopped. Resolves once the task queue is cancelled and every started task has finished; it does not reject.
    *
-   * @throws {Error} Throws an error if unable to start transaction batching.
    * @group Implementation
    * @category Transactions
    */
   async run() {
+    const running: Promise<void>[] = [];
     try {
       while (!this.taskQueue.isCancelled()) {
         const task = await this.taskQueue.dequeue();
-        await task();
+        running.push(
+          Promise.resolve()
+            .then(task)
+            .catch((error) => {
+              console.error(`Transaction worker task failed for ${this.account.accountAddress.toString()}`, error);
+            }),
+        );
       }
     } catch (error: any) {
-      throw new Error(`Unable to start transaction batching: ${error}`);
+      if (!(error instanceof AsyncQueueCancelledError)) {
+        console.error(`Transaction worker stopped unexpectedly for ${this.account.accountAddress.toString()}`, error);
+      }
     }
+    await Promise.all(running);
   }
 
   /**
-   * Starts the transaction management process.
+   * Starts the transaction management process: payloads already pushed and any pushed later are submitted
+   * until `stop()` is called.
    *
    * @throws {Error} Throws an error if the worker has already started.
    * @group Implementation
@@ -416,13 +570,22 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
       throw new Error("worker has already started");
     }
     this.started = true;
-    this.taskQueue.enqueue(() => this.submitNextTransaction());
-    this.taskQueue.enqueue(() => this.processTransactions());
-    this.run();
+    // The tasks start asynchronously; skip them if `stop()` was called in the meantime.
+    const { generation } = this;
+    this.taskQueue.enqueue(async () => {
+      if (this.generation === generation) await this.submitNextTransaction();
+    });
+    this.taskQueue.enqueue(async () => {
+      if (this.generation === generation) await this.processTransactions();
+    });
+    // run() does not reject; the catch is a safety net so a bug can never surface as an unhandled rejection.
+    this.run().catch(() => {});
   }
 
   /**
-   * Stops the transaction management process.
+   * Stops the transaction management process. No further transactions are submitted: payloads still in the queue
+   * are dropped, a payload that is being prepared is not sent, and the worker stops checking outstanding
+   * transactions. Submissions already sent to the chain still emit `TransactionSent` / `TransactionSendFailed`.
    *
    * @throws {Error} Throws an error if the worker has already stopped.
    * @group Implementation
@@ -433,6 +596,11 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
       throw new Error("worker has already stopped");
     }
     this.started = false;
+    this.generation += 1;
+    this.unsubmittedPayloads = 0;
+    this.handledSinceFinish = 0;
     this.taskQueue.cancel();
+    this.transactionsQueue.cancel();
+    this.outstandingTransactions.cancel();
   }
 }
