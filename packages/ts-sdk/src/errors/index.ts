@@ -1,6 +1,7 @@
 import { AptosApiType } from "../utils/const.js";
 import { getErrorMessage } from "../utils/helpers.js";
 import { AptosRequest, AptosResponse } from "../types/index.js";
+import { requestForError } from "../client/credentials.js";
 
 export enum KeylessErrorCategory {
   API_ERROR,
@@ -360,7 +361,7 @@ type AptosApiErrorOpts = {
  * @param status - The HTTP response status code (e.g., 400).
  * @param statusText - The message associated with the response status.
  * @param data - The response data returned from the API.
- * @param request - The original AptosRequest that triggered the error.
+ * @param request - The AptosRequest that triggered the error, without `overrides` or `body` (see `request`).
  *
  * SECURITY: `Error.message` is sanitized for `AptosApiType.PEPPER` and
  * `AptosApiType.PROVER` so that response bodies (which can contain JWT claims
@@ -390,6 +391,12 @@ export class AptosApiError extends Error {
    */
   readonly data: any;
 
+  /**
+   * The request that triggered the error, kept for debugging.
+   *
+   * SECURITY: `overrides` (API key, auth token, headers) and `body` are not kept, so the error can be logged or
+   * serialized without leaking secrets. Method, URL, path, params and the other request settings are kept.
+   */
   readonly request: AptosRequest;
 
   /**
@@ -410,7 +417,7 @@ export class AptosApiError extends Error {
     this.status = aptosResponse.status;
     this.statusText = aptosResponse.statusText;
     this.data = aptosResponse.data;
-    this.request = aptosRequest;
+    this.request = requestForError(aptosRequest);
   }
 }
 

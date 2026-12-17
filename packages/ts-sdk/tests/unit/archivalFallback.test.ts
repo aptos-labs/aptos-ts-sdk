@@ -8,6 +8,7 @@ import { AptosApiType } from "../../src/utils/const";
 
 const NODE_URL = "https://api.testnet.aptoslabs.com/v1";
 const ARCHIVAL_URL = "https://archive.testnet.staging.aptoslabs.com/v1";
+const SAME_ORIGIN_ARCHIVAL_URL = "https://api.testnet.aptoslabs.com/archive/v1";
 const PATH = "blocks/by_height/1";
 
 const prunedBody = (archivalEndpoint?: string) => ({
@@ -76,8 +77,8 @@ describe("archival fallback", () => {
     expect(requests.map((r) => r.url)).toEqual([`${NODE_URL}/${PATH}`, `${ARCHIVAL_URL}/${PATH}`]);
   });
 
-  it("preserves method, body, content type, params and headers on the retry", async () => {
-    const { client, requests } = stubPrunedNode({ status: 200, data: [] });
+  it("preserves method, body, content type, params and headers on a same-origin retry", async () => {
+    const { client, requests } = stubPrunedNode({ status: 200, data: [] }, SAME_ORIGIN_ARCHIVAL_URL);
     const config = new AptosConfig({ network: Network.TESTNET, fullnode: NODE_URL, client });
 
     await aptosRequest<{}, any>(
@@ -134,6 +135,96 @@ describe("archival fallback", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0][0]).toContain("https://archive.example.com/v1");
     });
+
+    it("forwards credentials to an archival endpoint with the same origin", async () => {
+      const { client, requests } = stubPrunedNode({ status: 200, data: {} }, SAME_ORIGIN_ARCHIVAL_URL);
+      const config = new AptosConfig({ network: Network.TESTNET, fullnode: NODE_URL, client });
+
+      await makeRequest(config, { API_KEY: "secret-key", HEADERS: { "x-api-key": "secret-header" } });
+
+      expect(requests[1].url).toBe(`${SAME_ORIGIN_ARCHIVAL_URL}/${PATH}`);
+      expect(requests[1].headers.Authorization).toBe("Bearer secret-key");
+      expect(requests[1].headers["x-api-key"]).toBe("secret-header");
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "a sibling host under a shared hosting suffix",
+        "https://my-node.vercel.app/v1",
+        "https://attacker.vercel.app/v1",
+      ],
+      ["a sibling host under a multi-label public suffix", "https://node.example.co.uk/v1", "https://evil.co.uk/v1"],
+      ["an unrelated IPv4 address with the same last two octets", "https://10.0.0.1/v1", "https://192.168.0.1/v1"],
+      ["a different subdomain of the same domain", "https://api.example.com/v1", "https://archive.example.com/v1"],
+      ["a host that only starts with aptoslabs.com", NODE_URL, "https://aptoslabs.com.evil.com/v1"],
+      ["a host that only ends with aptoslabs.com", NODE_URL, "https://evilaptoslabs.com/v1"],
+      ["an Aptos Labs host on a non-default port", NODE_URL, "https://archive.testnet.aptoslabs.com:8443/v1"],
+      [
+        "an Aptos Labs host over http",
+        "http://api.testnet.aptoslabs.com/v1",
+        "http://archive.testnet.aptoslabs.com/v1",
+      ],
+      [
+        "an Aptos Labs archive advertised by another node",
+        "https://node.example.com/v1",
+        "https://archive.mainnet.aptoslabs.com/v1",
+      ],
+      ["the same host on a different port", "https://node.example.com/v1", "https://node.example.com:8443/v1"],
+      ["the same host upgraded from http to https", "http://node.example.com/v1", "https://node.example.com/v1"],
+    ])("drops credentials for %s", async (_label, nodeUrl, archivalEndpoint) => {
+      const { client, requests } = stubClient((request) =>
+        request.url.startsWith(`${nodeUrl}/`)
+          ? { status: 410, statusText: "Gone", data: prunedBody(archivalEndpoint) }
+          : { status: 200, data: {} },
+      );
+      const config = new AptosConfig({ network: Network.TESTNET, fullnode: nodeUrl, client });
+
+      await aptosRequest<{}, any>(
+        {
+          url: nodeUrl,
+          method: "GET",
+          path: PATH,
+          overrides: { API_KEY: "secret-key", HEADERS: { "x-api-key": "secret-header", "x-custom": "kept" } },
+        },
+        config,
+        AptosApiType.FULLNODE,
+      );
+
+      expect(requests).toHaveLength(2);
+      expect(requests[0].headers.Authorization).toBe("Bearer secret-key");
+      expect(requests[1].url).toBe(`${archivalEndpoint}/${PATH}`);
+      expect(requests[1].headers.Authorization).toBeUndefined();
+      expect(requests[1].headers["x-custom"]).toBe("kept");
+      expect(JSON.stringify(requests[1])).not.toContain("secret");
+    });
+
+    it.each([
+      ["mainnet", "https://api.mainnet.aptoslabs.com/v1", "https://archive.mainnet.aptoslabs.com/v1"],
+      ["testnet", "https://api.testnet.aptoslabs.com/v1", "https://archive.testnet.aptoslabs.com/v1"],
+      ["a staging archive", NODE_URL, ARCHIVAL_URL],
+    ])(
+      "forwards credentials from the Aptos Labs %s node to its archival endpoint",
+      async (_label, nodeUrl, archivalEndpoint) => {
+        const { client, requests } = stubClient((request) =>
+          request.url.startsWith(`${nodeUrl}/`)
+            ? { status: 410, statusText: "Gone", data: prunedBody(archivalEndpoint) }
+            : { status: 200, data: {} },
+        );
+        const config = new AptosConfig({ network: Network.TESTNET, fullnode: nodeUrl, client });
+
+        await aptosRequest<{}, any>(
+          { url: nodeUrl, method: "GET", path: PATH, overrides: { API_KEY: "secret-key" } },
+          config,
+          AptosApiType.FULLNODE,
+        );
+
+        expect(requests).toHaveLength(2);
+        expect(requests[1].url).toBe(`${archivalEndpoint}/${PATH}`);
+        expect(requests[1].headers.Authorization).toBe("Bearer secret-key");
+        expect(warn).not.toHaveBeenCalled();
+      },
+    );
 
     it("does not warn when there were no credentials to drop", async () => {
       const { client } = stubPrunedNode({ status: 200, data: {} }, "https://archive.example.com/v1");

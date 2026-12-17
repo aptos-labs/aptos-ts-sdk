@@ -243,7 +243,6 @@ describe("aptos request", () => {
               method: "POST",
               originMethod: "test transaction submission error",
               path: "transactions",
-              body: new Uint8Array([1, 2, 3]),
               contentType: "application/x.aptos.signed_transaction+bcs",
             });
           }
@@ -329,13 +328,6 @@ describe("aptos request", () => {
               url: `${indexerUrl}`,
               method: "POST",
               originMethod: "test indexer 400 status",
-              body: {
-                query: `query MyQuery {
-                ledger_inos {
-                  chain_id
-                }
-              }`,
-              },
             });
           }
         },

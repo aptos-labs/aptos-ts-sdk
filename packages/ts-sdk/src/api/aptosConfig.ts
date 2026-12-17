@@ -129,7 +129,8 @@ export class AptosConfig {
    * `410 Gone` response. Defaults to `true`.
    *
    * The retry happens once, only for requests that would otherwise throw. Credentials are sent to the
-   * archival endpoint only when it is on the same site as the node, since the node chooses that URL.
+   * archival endpoint only when it has the same origin (scheme, host and port) as the node, since the node
+   * chooses that URL. To authenticate against an archival node on another host, set it as your `fullnode` URL.
    *
    * @group Client
    */
