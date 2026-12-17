@@ -4,6 +4,8 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+# 8.1.0 (2026-12-17)
+
 ## Changed
 
 - Clean up crypto deserialization and signature verification checks.
