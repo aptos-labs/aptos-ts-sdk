@@ -155,8 +155,20 @@ export class SingleKeyAccount implements Account, SingleKeySigner {
         privateKey = handler.generate();
         break;
       }
-      default:
-        throw new Error(`Unsupported signature scheme ${scheme}`);
+      case SigningSchemeInput.MlDsa44: {
+        const handler = getSingleKeySchemeHandler(scheme);
+        if (!handler) {
+          throw new Error(
+            "ML-DSA-44 support is not registered. Import @aptos-labs/ts-sdk/ml-dsa-44 before generating an account.",
+          );
+        }
+        privateKey = handler.generate();
+        break;
+      }
+      default: {
+        const exhaustiveCheck: never = scheme;
+        throw new Error(`Unsupported signature scheme ${exhaustiveCheck}`);
+      }
     }
     return new SingleKeyAccount({ privateKey });
   }
@@ -189,6 +201,16 @@ export class SingleKeyAccount implements Account, SingleKeySigner {
         if (!handler) {
           throw new Error(
             "SLH-DSA-SHA2-128s support is not registered. Import @aptos-labs/ts-sdk/slh-dsa-sha2-128s before deriving an account.",
+          );
+        }
+        privateKey = handler.fromDerivationPath(path, mnemonic);
+        break;
+      }
+      case SigningSchemeInput.MlDsa44: {
+        const handler = getSingleKeySchemeHandler(scheme);
+        if (!handler) {
+          throw new Error(
+            "ML-DSA-44 support is not registered. Import @aptos-labs/ts-sdk/ml-dsa-44 before deriving an account.",
           );
         }
         privateKey = handler.fromDerivationPath(path, mnemonic);

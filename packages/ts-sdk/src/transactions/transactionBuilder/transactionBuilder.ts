@@ -820,16 +820,17 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
 
   // Wrap the public key types below with AnyPublicKey as they are only support through single sender.
   // Learn more about AnyPublicKey here - https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-55.md
-  // Detect keyless and SLH-DSA public keys by duck-typing to avoid statically importing heavy/isolated modules
+  // Detect keyless and post-quantum public keys by duck-typing to avoid statically importing heavy/isolated modules
   const detectSingleKeyVariant = (key: PublicKey): AnyPublicKeyVariant | undefined => {
     if ("jwkAddress" in key && "keylessPublicKey" in key) return AnyPublicKeyVariant.FederatedKeyless;
     if ("iss" in key && typeof key.iss === "string" && "idCommitment" in key) return AnyPublicKeyVariant.Keyless;
     if ("keyType" in key && key.keyType === "slh-dsa-sha2-128s") return AnyPublicKeyVariant.SlhDsaSha2_128s;
+    if ("keyType" in key && key.keyType === "ml-dsa-44") return AnyPublicKeyVariant.MlDsa44;
     return undefined;
   };
   const detectedVariant = detectSingleKeyVariant(publicKey);
   const convertToAnyPublicKey = detectedVariant !== undefined || Secp256k1PublicKey.isInstance(publicKey);
-  // Pass variant explicitly for keyless and SLH-DSA keys to avoid instanceof-based registry detection
+  // Pass variant explicitly for keyless and post-quantum keys to avoid instanceof-based registry detection
   const accountPublicKey = convertToAnyPublicKey ? new AnyPublicKey(publicKey, detectedVariant) : publicKey;
 
   // No need to for the signature to be matching in scheme. All that matters for simulations is that it's not valid
@@ -859,6 +860,14 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
         new AnySignature(SlhDsaSha2128sSignature.getSimulationSignature()),
       );
     }
+    if (accountPublicKey.variant === AnyPublicKeyVariant.MlDsa44) {
+      // Dynamic import to avoid pulling @noble/post-quantum into non-ML-DSA bundles
+      const { MlDsa44Signature } = await import("../../core/crypto/mlDsa44.js");
+      return new AccountAuthenticatorSingleKey(
+        accountPublicKey,
+        new AnySignature(MlDsa44Signature.getSimulationSignature()),
+      );
+    }
     return new AccountAuthenticatorSingleKey(accountPublicKey, new AnySignature(invalidSignature));
   }
 
@@ -876,6 +885,7 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
   if (MultiKey.isInstance(accountPublicKey)) {
     let keylessSignatureModule: typeof import("../../core/crypto/keyless.js") | undefined;
     let slhDsaSignatureModule: typeof import("../../core/crypto/slhDsaSha2128s.js") | undefined;
+    let mlDsa44SignatureModule: typeof import("../../core/crypto/mlDsa44.js") | undefined;
     return new AccountAuthenticatorMultiKey(
       accountPublicKey,
       new MultiKeySignature({
@@ -891,6 +901,10 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
             if (pubKey.variant === AnyPublicKeyVariant.SlhDsaSha2_128s) {
               slhDsaSignatureModule ??= await import("../../core/crypto/slhDsaSha2128s.js");
               return new AnySignature(slhDsaSignatureModule.SlhDsaSha2128sSignature.getSimulationSignature());
+            }
+            if (pubKey.variant === AnyPublicKeyVariant.MlDsa44) {
+              mlDsa44SignatureModule ??= await import("../../core/crypto/mlDsa44.js");
+              return new AnySignature(mlDsa44SignatureModule.MlDsa44Signature.getSimulationSignature());
             }
             return new AnySignature(invalidSignature);
           }),

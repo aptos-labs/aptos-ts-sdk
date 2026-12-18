@@ -79,7 +79,8 @@ export namespace AccountUtils {
           }
           case AnyPublicKeyVariant.Secp256k1:
           case AnyPublicKeyVariant.Ed25519:
-          case AnyPublicKeyVariant.SlhDsaSha2_128s: {
+          case AnyPublicKeyVariant.SlhDsaSha2_128s:
+          case AnyPublicKeyVariant.MlDsa44: {
             const singleKeyAccount = account as SingleKeyAccount;
             singleKeyAccount.privateKey.serialize(serializer);
             return serializer.toUint8Array();
@@ -134,6 +135,16 @@ export namespace AccountUtils {
             if (!handler) {
               throw new Error(
                 "SLH-DSA-SHA2-128s support is not registered. Import @aptos-labs/ts-sdk/slh-dsa-sha2-128s before deserializing an account.",
+              );
+            }
+            const privateKey = handler.deserializePrivateKey(deserializer);
+            return new SingleKeyAccount({ privateKey, address });
+          }
+          case AnyPublicKeyVariant.MlDsa44: {
+            const handler = getSingleKeySchemeHandler(SigningSchemeInput.MlDsa44);
+            if (!handler) {
+              throw new Error(
+                "ML-DSA-44 support is not registered. Import @aptos-labs/ts-sdk/ml-dsa-44 before deserializing an account.",
               );
             }
             const privateKey = handler.deserializePrivateKey(deserializer);

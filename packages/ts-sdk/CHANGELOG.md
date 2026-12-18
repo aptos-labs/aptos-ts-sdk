@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Added
+
+- Add FIPS 204 ML-DSA-44 post-quantum signature support via the tree-shakeable `@aptos-labs/ts-sdk/ml-dsa-44` subpath export (`MlDsa44PrivateKey`, `MlDsa44PublicKey`, `MlDsa44Signature`, `AnyPublicKeyVariant.MlDsa44 = 6`, `AnySignatureVariant.MlDsa44 = 5`, `SigningSchemeInput.MlDsa44 = 4`, AIP-80 `ml-dsa-44-priv-`), with hedged (randomized) signing by default, BIP-32/SLIP-0010 HD derivation (`"ML-DSA-44 seed"`), 2,420-byte simulation placeholder signatures for SingleKey and MultiKey accounts, and native `node:crypto` verification on Node.js 24.8+ with `@noble/post-quantum` fallback.
+
 ## Changed
 
 - Clean up crypto deserialization and signature verification checks.

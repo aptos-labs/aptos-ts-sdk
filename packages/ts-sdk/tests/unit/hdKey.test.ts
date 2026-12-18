@@ -1,6 +1,7 @@
 import { secp256k1WalletTestObject, wallet } from "./helper.js";
 import { Ed25519PrivateKey, Hex, Secp256k1PrivateKey } from "../../src/index.js";
 import { isValidBIP44Path, isValidHardenedPath, mnemonicToSeed } from "../../src/core/crypto/hdKey.js";
+import { MlDsa44PrivateKey } from "../../src/ml-dsa-44.js";
 import { SlhDsaSha2128sPrivateKey } from "../../src/slh-dsa-sha2-128s.js";
 
 describe("Hierarchical Deterministic Key (hdkey)", () => {
@@ -296,6 +297,109 @@ describe("Hierarchical Deterministic Key (hdkey)", () => {
       ];
       for (const mnemonic of invalidMnemonics) {
         expect(() => SlhDsaSha2128sPrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", mnemonic)).toThrow(
+          "Invalid BIP-39 mnemonic phrase",
+        );
+      }
+    });
+  });
+
+  // testing HD derivation for ml-dsa-44 (SLIP-0010 with HMAC key "ML-DSA-44 seed")
+  describe("ml-dsa-44", () => {
+    const mlDsa44 = [
+      {
+        seed: Hex.fromHexInput("000102030405060708090a0b0c0d0e0f"),
+        vectors: [
+          {
+            chain: "m",
+            private: "ac756033129f91856e7e6c5d02a250082b4bc06ca9c1fc0cbd2a4daf4b355c41",
+          },
+          {
+            chain: "m/0'",
+            private: "6d00b54eedfac86da354a5573b962bffe5bd03ff5fcf08b1d1fca2f86a515902",
+          },
+          {
+            chain: "m/0'/1'",
+            private: "d64f0f29c286773b984229e6b03e4485eea1b16ff4aaa9caedeab673028ca934",
+          },
+          {
+            chain: "m/0'/1'/2'",
+            private: "873dd58e4fd6dbe62cf9ac035d6f721d441c6b83c9402d9aa0d3e3327e631fa3",
+          },
+          {
+            chain: "m/0'/1'/2'/2'",
+            private: "592f13d4784e1065b2e8e14086e89f0e8ce296656be2f6d0b61ff6bb28bfdcd1",
+          },
+          {
+            chain: "m/0'/1'/2'/2'/1000000000'",
+            private: "17f5ffd1d7d7bbd29e75401709f1628b2af6f269682350ed76fc3106a646b9e0",
+          },
+        ],
+      },
+    ];
+
+    mlDsa44.forEach(({ seed, vectors }) => {
+      vectors.forEach(({ chain, private: privateKey }) => {
+        it(`should generate correct key pair for ${chain}`, () => {
+          // biome-ignore lint/complexity/useLiteralKeys: bracket notation required for private method access in tests
+          const key = MlDsa44PrivateKey["fromDerivationPathInner"](chain, seed.toUint8Array());
+          expect(key.toHexString()).toBe(`0x${privateKey}`);
+        });
+      });
+    });
+
+    it("fromDerivationPath accepts strictly hardened 5-segment Aptos paths", () => {
+      const key = MlDsa44PrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", wallet.mnemonic);
+      expect(key.toUint8Array().length).toBe(MlDsa44PrivateKey.LENGTH);
+
+      // Accepts the maximum valid hardened index (HARDENED_OFFSET - 1)
+      const maxIndexKey = MlDsa44PrivateKey.fromDerivationPath("m/44'/637'/2147483647'/0'/0'", wallet.mnemonic);
+      expect(maxIndexKey.toUint8Array().length).toBe(MlDsa44PrivateKey.LENGTH);
+      expect(maxIndexKey.toHexString()).not.toBe(key.toHexString());
+
+      // Normalizes mnemonic whitespace and casing consistently
+      const normalized = MlDsa44PrivateKey.fromDerivationPath(
+        "m/44'/637'/0'/0'/0'",
+        `  ${wallet.mnemonic.toUpperCase().replace(/ /g, "   ")}  `,
+      );
+      expect(normalized.toHexString()).toBe(key.toHexString());
+    });
+
+    it("fromDerivationPath rejects unhardened, short, or malformed paths", () => {
+      const invalidPaths = [
+        "m/44'/637'/0'/0'/0", // unhardened last segment
+        "m/44'/637'/0'/0/0'",
+        "m",
+        "m/0'",
+        "m/44'/637'/0'/0'",
+        "m/44'/637'/0'/0'/0'/0'",
+        "m/44'/638'/0'/0'/0'",
+        "m/44'/637'/-1'/0'/0'",
+        "m/44'/637'/+1'/0'/0'",
+        "m/44'/637'/0h/0'/0'",
+        "m/44'/637'/2147483648'/0'/0'",
+        "m/44'/637'/9007199254740992'/0'/0'", // exceeds Number.MAX_SAFE_INTEGER
+      ];
+      for (const path of invalidPaths) {
+        expect(() => MlDsa44PrivateKey.fromDerivationPath(path, wallet.mnemonic)).toThrow(
+          `Invalid derivation path ${path}`,
+        );
+      }
+    });
+
+    it("fromDerivationPath rejects mnemonics with invalid BIP-39 checksums, unknown words, or wrong length", () => {
+      const invalidMnemonics = [
+        // 12 valid English BIP-39 words, invalid checksum (last word changed from "above" to "abandon")
+        "shoot island position soft burden budget tooth cruel issue economy destroy abandon",
+        // Unknown word not in the BIP-39 English wordlist
+        "shoot island position soft burden budget tooth cruel issue economy destroy notaword",
+        // Wrong word count (11 words)
+        "shoot island position soft burden budget tooth cruel issue economy destroy",
+        // Empty / whitespace-only input
+        "",
+        "   ",
+      ];
+      for (const mnemonic of invalidMnemonics) {
+        expect(() => MlDsa44PrivateKey.fromDerivationPath("m/44'/637'/0'/0'/0'", mnemonic)).toThrow(
           "Invalid BIP-39 mnemonic phrase",
         );
       }

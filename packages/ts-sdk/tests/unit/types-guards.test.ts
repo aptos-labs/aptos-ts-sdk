@@ -29,6 +29,7 @@ describe("types/type guards", () => {
     expect(anyPublicKeyVariantToString(AnyPublicKeyVariant.Keyless)).toBe("keyless");
     expect(anyPublicKeyVariantToString(AnyPublicKeyVariant.FederatedKeyless)).toBe("federated_keyless");
     expect(anyPublicKeyVariantToString(AnyPublicKeyVariant.SlhDsaSha2_128s)).toBe("slh_dsa_sha2_128s");
+    expect(anyPublicKeyVariantToString(AnyPublicKeyVariant.MlDsa44)).toBe("ml_dsa_44");
     expect(() => anyPublicKeyVariantToString(99 as AnyPublicKeyVariant)).toThrow("Unknown public key variant");
   });
 

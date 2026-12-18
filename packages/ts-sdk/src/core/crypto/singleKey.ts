@@ -4,6 +4,7 @@ import { AuthenticationKey } from "../authenticationKey.js";
 import { Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature } from "./ed25519.js";
 import { AccountPublicKey, PublicKey } from "./publicKey.js";
 import { Secp256k1PrivateKey, Secp256k1PublicKey, Secp256k1Signature } from "./secp256k1.js";
+import type { MlDsa44PrivateKey } from "./mlDsa44.js";
 import type { SlhDsaSha2128sPrivateKey } from "./slhDsaSha2128s.js";
 import { Signature } from "./signature.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
@@ -15,7 +16,7 @@ import {
   getSignatureDeserializer,
 } from "./anyKeyRegistry.js";
 
-export type PrivateKeyInput = Ed25519PrivateKey | Secp256k1PrivateKey | SlhDsaSha2128sPrivateKey;
+export type PrivateKeyInput = Ed25519PrivateKey | Secp256k1PrivateKey | SlhDsaSha2128sPrivateKey | MlDsa44PrivateKey;
 
 /**
  * The `AnySignature` variant each `AnyPublicKey` variant verifies, as paired in
@@ -29,6 +30,7 @@ const SIGNATURE_VARIANT_FOR_PUBLIC_KEY: Record<AnyPublicKeyVariant, AnySignature
   [AnyPublicKeyVariant.Keyless]: AnySignatureVariant.Keyless,
   [AnyPublicKeyVariant.FederatedKeyless]: AnySignatureVariant.Keyless,
   [AnyPublicKeyVariant.SlhDsaSha2_128s]: AnySignatureVariant.SlhDsaSha2_128s,
+  [AnyPublicKeyVariant.MlDsa44]: AnySignatureVariant.MlDsa44,
 };
 
 /**
@@ -245,6 +247,12 @@ export class AnyPublicKey extends AccountPublicKey {
               "If this is an SLH-DSA key, ensure @aptos-labs/ts-sdk/slh-dsa-sha2-128s is imported.",
           );
         }
+        if (variantIndex === AnyPublicKeyVariant.MlDsa44) {
+          throw new Error(
+            `Unknown variant index for AnyPublicKey: ${variantIndex}. ` +
+              "If this is an ML-DSA-44 key, ensure @aptos-labs/ts-sdk/ml-dsa-44 is imported.",
+          );
+        }
         throw new Error(
           `Unknown variant index for AnyPublicKey: ${variantIndex}. ` +
             "If this is a keyless key, ensure keyless support is imported.",
@@ -391,6 +399,12 @@ export class AnySignature extends Signature {
           throw new Error(
             `Unknown variant index for AnySignature: ${variantIndex}. ` +
               "If this is an SLH-DSA signature, ensure @aptos-labs/ts-sdk/slh-dsa-sha2-128s is imported.",
+          );
+        }
+        if (variantIndex === AnySignatureVariant.MlDsa44) {
+          throw new Error(
+            `Unknown variant index for AnySignature: ${variantIndex}. ` +
+              "If this is an ML-DSA-44 signature, ensure @aptos-labs/ts-sdk/ml-dsa-44 is imported.",
           );
         }
         throw new Error(

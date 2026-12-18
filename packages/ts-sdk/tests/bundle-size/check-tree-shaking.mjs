@@ -150,6 +150,7 @@ const entryPoints = [
   ["./fungibleAsset", "functions/fungibleAsset.js"],
   ["./general", "functions/general.js"],
   ["./keyless", "functions/keyless.js"],
+  ["./ml-dsa-44", "ml-dsa-44.js"],
   ["./slh-dsa-sha2-128s", "slh-dsa-sha2-128s.js"],
   ["./object", "functions/object.js"],
   ["./staking", "functions/staking.js"],
@@ -239,10 +240,22 @@ check(
   [...slhExternals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
 );
 
+const mlDsaExternals = collectStaticExternals("ml-dsa-44.js");
+check(
+  "ml-dsa-44.js DOES statically import @noble/post-quantum",
+  [...mlDsaExternals].some((s) => s === "@noble/post-quantum" || s.startsWith("@noble/post-quantum/")),
+);
+
 // Non-cli entries must never statically import node:* built-ins (native crypto uses
 // runtime process.getBuiltinModule("node:crypto") so browser bundlers stay clean).
 console.log("\n--- Browser runtime safety (no static node:* imports) ---");
-for (const entry of ["index.js", "core/crypto/index.js", "functions/account.js", "slh-dsa-sha2-128s.js"]) {
+for (const entry of [
+  "index.js",
+  "core/crypto/index.js",
+  "functions/account.js",
+  "slh-dsa-sha2-128s.js",
+  "ml-dsa-44.js",
+]) {
   const externals = collectStaticExternals(entry);
   const nodeBuiltins = [...externals].filter((s) => s.startsWith("node:"));
   check(
@@ -305,6 +318,44 @@ try {
 } catch (error) {
   check(
     "SLH-DSA account generation and derivation work after importing the opt-in entry",
+    false,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+const mlDsaEntryUrl = pathToFileURL(join(distDir, "ml-dsa-44.js")).href;
+try {
+  const mlDsaEntry = await import(mlDsaEntryUrl);
+  const privateKey = mlDsaEntry.MlDsa44PrivateKey.generate();
+  check("ML-DSA-44 key generation works from the built ESM entry", privateKey.toUint8Array().length === 32);
+} catch (error) {
+  check(
+    "ML-DSA-44 key generation works from the built ESM entry",
+    false,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+try {
+  await import(mlDsaEntryUrl);
+  const { Account, SigningSchemeInput } = await import(mainEntryUrl);
+  const account = Account.generate({ scheme: SigningSchemeInput.MlDsa44 });
+  check(
+    "ML-DSA-44 account generation works after importing the opt-in entry",
+    account.privateKey.toUint8Array().length === 32,
+  );
+  const derived = Account.fromDerivationPath({
+    scheme: SigningSchemeInput.MlDsa44,
+    path: "m/44'/637'/0'/0'/0'",
+    mnemonic: "shoot island position soft burden budget tooth cruel issue economy destroy above",
+  });
+  check(
+    "ML-DSA-44 account derivation works after importing the opt-in entry",
+    derived.accountAddress.toStringLong() === "0x615700dfe38d7d9d81e8a7e812039a33fcbd5348d09c6bbcda4459c68d74764a",
+  );
+} catch (error) {
+  check(
+    "ML-DSA-44 account generation and derivation work after importing the opt-in entry",
     false,
     error instanceof Error ? error.message : String(error),
   );
@@ -446,6 +497,88 @@ try {
 } catch (error) {
   check(
     'bundled bare `import "@aptos-labs/ts-sdk/slh-dsa-sha2-128s"` retains SLH-DSA registration',
+    false,
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+// 7. ML-DSA-44 bare import registration must survive bundler tree-shaking.
+console.log("\n--- ML-DSA-44 registration retention ---");
+
+const mlDsaImplMarkedSideEffectful =
+  Array.isArray(sideEffects) && sideEffects.some((p) => typeof p === "string" && p.includes("mlDsa44.js"));
+check(
+  "package.json#sideEffects retains mlDsa44.js",
+  mlDsaImplMarkedSideEffectful,
+  `sideEffects = ${JSON.stringify(sideEffects)}`,
+);
+
+const mlDsaEntryMarkedSideEffectful =
+  Array.isArray(sideEffects) && sideEffects.some((p) => typeof p === "string" && p.includes("ml-dsa-44.js"));
+check(
+  "package.json#sideEffects retains ml-dsa-44.js",
+  mlDsaEntryMarkedSideEffectful,
+  `sideEffects = ${JSON.stringify(sideEffects)}`,
+);
+
+try {
+  const pkgRoot = resolve(import.meta.dirname, "../..");
+  const virtualEntryId = "virtual:mldsa44-bare-import-entry.js";
+  const resolvedVirtualEntryId = `\0${virtualEntryId}`;
+  const result = await viteBuild({
+    root: pkgRoot,
+    logLevel: "silent",
+    plugins: [
+      {
+        name: "virtual-mldsa44-bare-import",
+        resolveId(id) {
+          if (id === virtualEntryId || id.endsWith(virtualEntryId)) return resolvedVirtualEntryId;
+          return null;
+        },
+        load(id) {
+          if (id === resolvedVirtualEntryId) {
+            return `import "@aptos-labs/ts-sdk/ml-dsa-44";\nexport const ok = true;\n`;
+          }
+          return null;
+        },
+      },
+    ],
+    build: {
+      write: false,
+      minify: false,
+      lib: {
+        entry: virtualEntryId,
+        formats: ["es"],
+        fileName: "bundle",
+      },
+      rollupOptions: {
+        external: (id) =>
+          !id.startsWith("\0") &&
+          !id.startsWith(".") &&
+          !id.startsWith("/") &&
+          id !== "@aptos-labs/ts-sdk" &&
+          !id.startsWith("@aptos-labs/ts-sdk/"),
+      },
+    },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  const bundledCode = outputs
+    .flatMap((out) => ("output" in out ? out.output : []))
+    .filter((chunk) => chunk.type === "chunk")
+    .map((chunk) => chunk.code)
+    .join("\n");
+  const retainsRegistration =
+    bundledCode.includes("registerSingleKeyScheme") &&
+    bundledCode.includes("registerPublicKeyVariant") &&
+    bundledCode.includes("registerSignatureVariant");
+  check(
+    'bundled bare `import "@aptos-labs/ts-sdk/ml-dsa-44"` retains ML-DSA-44 registration',
+    retainsRegistration,
+    retainsRegistration ? undefined : "bundler tree-shook away ML-DSA-44 registration code",
+  );
+} catch (error) {
+  check(
+    'bundled bare `import "@aptos-labs/ts-sdk/ml-dsa-44"` retains ML-DSA-44 registration',
     false,
     error instanceof Error ? error.message : String(error),
   );

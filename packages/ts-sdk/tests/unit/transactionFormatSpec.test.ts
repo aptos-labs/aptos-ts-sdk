@@ -566,6 +566,16 @@ describe("Transaction Format Specification Compliance", () => {
       // Per spec: SlhDsaSha2_128s = 4 for post-quantum support
       expect(AnySignatureVariant.SlhDsaSha2_128s).toEqual(4);
     });
+
+    it("should have MlDsa44 variant defined as 6 for AnyPublicKey", () => {
+      // Per spec: MlDsa44 = 6 for FIPS 204 post-quantum support
+      expect(AnyPublicKeyVariant.MlDsa44).toEqual(6);
+    });
+
+    it("should have MlDsa44 variant defined as 5 for AnySignature", () => {
+      // Per spec: MlDsa44 = 5 for FIPS 204 post-quantum support
+      expect(AnySignatureVariant.MlDsa44).toEqual(5);
+    });
   });
 
   describe("Authentication key derivation produces correct addresses", () => {
