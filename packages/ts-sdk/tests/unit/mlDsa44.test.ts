@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { vi } from "vitest";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import {
   Account,
@@ -20,7 +21,9 @@ import {
   Hex,
   Identifier,
   ModuleId,
+  MoveVector,
   MultiKey,
+  MultiKeyAccount,
   MultiKeySignature,
   PrivateKey,
   PrivateKeyVariants,
@@ -602,5 +605,96 @@ describe("ML-DSA-44 MultiKey 64 KiB transaction size boundary", () => {
     const txn18 = buildSerializedMlDsaMultiKeyTxn(18);
     expect(txn17.length).toBeLessThanOrEqual(MAX_TRANSACTION_SIZE_BYTES);
     expect(txn18.length).toBeGreaterThan(MAX_TRANSACTION_SIZE_BYTES);
+  });
+
+  function makeMlDsaSigners(count: number): SingleKeyAccount[] {
+    return Array.from({ length: count }, (_, i) => {
+      const seed = new Uint8Array(MlDsa44PrivateKey.LENGTH);
+      seed[0] = i + 1;
+      return new SingleKeyAccount({ privateKey: new MlDsa44PrivateKey(seed, false) });
+    });
+  }
+
+  function makeSimpleTransfer(sender: AccountAddress, extraPayloadBytes = 0): SimpleTransaction {
+    const args =
+      extraPayloadBytes > 0
+        ? [MoveVector.U8(new Uint8Array(extraPayloadBytes).fill(0xaa))]
+        : [AccountAddress.TWO, new U64(1000n)];
+    const payload = new TransactionPayloadEntryFunction(
+      new EntryFunction(
+        new ModuleId(AccountAddress.ONE, new Identifier("aptos_account")),
+        new Identifier("transfer"),
+        [],
+        args,
+      ),
+    );
+    return new SimpleTransaction(
+      new RawTransaction(sender, 0n, payload, 200_000n, 100n, 1_900_000_000n, new ChainId(4)),
+    );
+  }
+
+  it("allows 17-of-17 ML-DSA-44 MultiKeyAccount construction and signing under 64 KiB", () => {
+    const signers = makeMlDsaSigners(17);
+    const publicKeys = signers.map((s) => s.publicKey);
+    const account = MultiKeyAccount.fromPublicKeysAndSigners({
+      publicKeys,
+      signaturesRequired: 17,
+      signers,
+    });
+    const txn = makeSimpleTransfer(account.accountAddress);
+    const authenticator = account.signTransactionWithAuthenticator(txn);
+    const signedBytes = generateSignedTransaction({ transaction: txn, senderAuthenticator: authenticator });
+
+    expect(authenticator.signatures.signatures).toHaveLength(17);
+    expect(signedBytes.length).toBeLessThanOrEqual(MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES);
+  });
+
+  it("rejects 18-of-18 ML-DSA-44 MultiKeyAccount fast client-side before signing", () => {
+    const signers = makeMlDsaSigners(18);
+    const publicKeys = signers.map((s) => s.publicKey);
+    const multiKey = new MultiKey({ publicKeys, signaturesRequired: 18 });
+
+    expect(() => new MultiKeyAccount({ multiKey, signers })).toThrow(/65536 bytes \(64 KiB\)/);
+    expect(() =>
+      MultiKeyAccount.fromPublicKeysAndSigners({
+        publicKeys,
+        signaturesRequired: 18,
+        signers,
+      }),
+    ).toThrow(/65536 bytes \(64 KiB\)/);
+  });
+
+  it("allows 2-of-20 ML-DSA-44 MultiKeyAccount construction and signing under 64 KiB", () => {
+    const signers = makeMlDsaSigners(20);
+    const publicKeys = signers.map((s) => s.publicKey);
+    const account = MultiKeyAccount.fromPublicKeysAndSigners({
+      publicKeys,
+      signaturesRequired: 2,
+      signers: signers.slice(0, 2),
+    });
+    const txn = makeSimpleTransfer(account.accountAddress);
+    const authenticator = account.signTransactionWithAuthenticator(txn);
+    const signedBytes = generateSignedTransaction({ transaction: txn, senderAuthenticator: authenticator });
+
+    expect(authenticator.signatures.signatures).toHaveLength(2);
+    expect(signedBytes.length).toBeLessThanOrEqual(MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES);
+  });
+
+  it("rejects 17-of-17 ML-DSA-44 MultiKeyAccount before signing when raw transaction pushes total over 64 KiB", () => {
+    const signers = makeMlDsaSigners(17);
+    const publicKeys = signers.map((s) => s.publicKey);
+    const account = MultiKeyAccount.fromPublicKeysAndSigners({
+      publicKeys,
+      signaturesRequired: 17,
+      signers,
+    });
+    const spies = signers.map((s) => vi.spyOn(s, "signTransaction"));
+    const oversizedTxn = makeSimpleTransfer(account.accountAddress, 2500);
+
+    expect(() => account.signTransaction(oversizedTxn)).toThrow(/65536 bytes \(64 KiB\)/);
+    expect(() => account.signTransactionWithAuthenticator(oversizedTxn)).toThrow(/65536 bytes \(64 KiB\)/);
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
   });
 });

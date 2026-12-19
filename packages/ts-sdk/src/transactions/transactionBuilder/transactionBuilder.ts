@@ -809,6 +809,26 @@ export async function generateSignedTransactionForSimulation(args: InputSimulate
   return new SignedTransaction(transaction.rawTransaction, transactionAuthenticator).bcsToBytes();
 }
 
+function estimateSimulationSignatureSize(variant: AnyPublicKeyVariant): number {
+  switch (variant) {
+    case AnyPublicKeyVariant.Ed25519:
+    case AnyPublicKeyVariant.Secp256k1:
+    case AnyPublicKeyVariant.Secp256r1:
+      return 66;
+    case AnyPublicKeyVariant.Keyless:
+    case AnyPublicKeyVariant.FederatedKeyless:
+      return 253;
+    case AnyPublicKeyVariant.MlDsa44:
+      return 2423;
+    case AnyPublicKeyVariant.SlhDsaSha2_128s:
+      return 7859;
+    default: {
+      const exhaustive: never = variant;
+      throw new Error(`Unsupported AnyPublicKeyVariant: ${String(exhaustive)}`);
+    }
+  }
+}
+
 /**
  * @group Implementation
  * @category Transactions
@@ -886,11 +906,18 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
     let keylessSignatureModule: typeof import("../../core/crypto/keyless.js") | undefined;
     let slhDsaSignatureModule: typeof import("../../core/crypto/slhDsaSha2128s.js") | undefined;
     let mlDsa44SignatureModule: typeof import("../../core/crypto/mlDsa44.js") | undefined;
+    const selectedIndices = accountPublicKey.publicKeys
+      .map((pubKey, index) => ({ index, size: estimateSimulationSignatureSize(pubKey.variant) }))
+      .sort((a, b) => a.size - b.size || a.index - b.index)
+      .slice(0, accountPublicKey.signaturesRequired)
+      .map(({ index }) => index)
+      .sort((a, b) => a - b);
     return new AccountAuthenticatorMultiKey(
       accountPublicKey,
       new MultiKeySignature({
         signatures: await Promise.all(
-          accountPublicKey.publicKeys.map(async (pubKey) => {
+          selectedIndices.map(async (index) => {
+            const pubKey = accountPublicKey.publicKeys[index];
             if (
               pubKey.variant === AnyPublicKeyVariant.Keyless ||
               pubKey.variant === AnyPublicKeyVariant.FederatedKeyless
@@ -910,7 +937,7 @@ export async function getAuthenticatorForSimulation(publicKey?: PublicKey) {
           }),
         ),
         bitmap: accountPublicKey.createBitmap({
-          bits: new Array(accountPublicKey.publicKeys.length).fill(0).map((_, i) => i),
+          bits: selectedIndices,
         }),
       }),
     );
