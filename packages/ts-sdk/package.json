@@ -17,6 +17,8 @@
   "type": "module",
   "sideEffects": [
     "**/keylessRegistration.js",
+    "**/mlDsa44.js",
+    "**/ml-dsa-44.js",
     "**/slhDsaSha2128s.js",
     "**/slh-dsa-sha2-128s.js"
   ],
@@ -60,6 +62,10 @@
     "./keyless": {
       "types": "./dist/functions/keyless.d.ts",
       "default": "./dist/functions/keyless.js"
+    },
+    "./ml-dsa-44": {
+      "types": "./dist/ml-dsa-44.d.ts",
+      "default": "./dist/ml-dsa-44.js"
     },
     "./slh-dsa-sha2-128s": {
       "types": "./dist/slh-dsa-sha2-128s.d.ts",

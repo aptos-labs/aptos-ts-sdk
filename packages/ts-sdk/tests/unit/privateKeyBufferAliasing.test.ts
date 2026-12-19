@@ -9,11 +9,18 @@
 
 import { describe, expect, it } from "vitest";
 import { Ed25519PrivateKey, Secp256k1PrivateKey, Secp256r1PrivateKey } from "../../src/index.js";
+import { MlDsa44PrivateKey } from "../../src/ml-dsa-44.js";
 import { SlhDsaSha2128sPrivateKey } from "../../src/slh-dsa-sha2-128s.js";
 
-type AnyPrivateKey = Ed25519PrivateKey | Secp256k1PrivateKey | Secp256r1PrivateKey | SlhDsaSha2128sPrivateKey;
+type AnyPrivateKey =
+  | Ed25519PrivateKey
+  | Secp256k1PrivateKey
+  | Secp256r1PrivateKey
+  | SlhDsaSha2128sPrivateKey
+  | MlDsa44PrivateKey;
 
 const cases: Array<[string, () => AnyPrivateKey]> = [
+  ["MlDsa44PrivateKey", () => MlDsa44PrivateKey.generate()],
   ["SlhDsaSha2128sPrivateKey", () => SlhDsaSha2128sPrivateKey.generate()],
   ["Ed25519PrivateKey", () => Ed25519PrivateKey.generate()],
   ["Secp256k1PrivateKey", () => Secp256k1PrivateKey.generate()],

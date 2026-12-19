@@ -43,6 +43,14 @@ import {
 } from "../../../../src/core/crypto/nativeCrypto.js";
 import { Secp256r1Signature } from "../../../../src/core/crypto/secp256r1.js";
 import {
+  createNobleMlDsa44Backend,
+  createNodeMlDsa44Backend,
+  mlDsa44Backend,
+  type MlDsa44Backend,
+  type NodeMlDsaCryptoLike,
+  probeNodeMlDsa44,
+} from "../../../../src/core/crypto/mlDsa44Backend.js";
+import {
   createNobleSlhDsaBackend,
   createNodeSlhDsaBackend,
   type NodeSlhCryptoLike,
@@ -138,6 +146,7 @@ describe("active provider selection", () => {
     const expected = process.env.APTOS_SDK_TEST_CRYPTO === "noble" ? "noble" : "node";
     expect(nativeCrypto.name).toBe(expected);
     expect(slhDsaBackend.name).toBe(expected);
+    expect(mlDsa44Backend.name).toBe(expected);
   });
 });
 
@@ -753,5 +762,116 @@ describe("SLH-DSA native capability probe", () => {
 
   it.runIf(!hasNativeSlhDsa)("reports unsupported on this runtime's real node:crypto", () => {
     expect(probeNodeSlhDsa(nodeCryptoModule as unknown as NodeSlhCryptoLike)).toBe("unsupported");
+  });
+});
+
+// Native ML-DSA-44 verification also needs Node.js >= 24.8 (OpenSSL 3.5).
+const hasNativeMlDsa44 = hasNativeSlhDsa;
+const nobleMlDsa44 = createNobleMlDsa44Backend();
+
+function strictMlDsa44Fallback(): MlDsa44Backend {
+  return {
+    name: "strict-fallback",
+    keygen: (seed) => nobleMlDsa44.keygen(seed),
+    getPublicKey: (sk) => nobleMlDsa44.getPublicKey(sk),
+    sign: (message, sk) => nobleMlDsa44.sign(message, sk),
+    verify: () => forbidden("ml-dsa-44 verify"),
+  };
+}
+
+describe.skipIf(!hasNativeMlDsa44)("ML-DSA-44: native node:crypto vs noble", () => {
+  const mlDsaNc = nodeCryptoModule as unknown as NodeMlDsaCryptoLike;
+  const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../../fixtures/ml_dsa_44_vectors.json"), "utf-8"));
+  const v = fixture.signature_vector;
+  const vectorPk = Uint8Array.from(Buffer.from(v.public_key_hex, "hex"));
+  const vectorMsg = Uint8Array.from(Buffer.from(v.message_hex, "hex"));
+  const vectorSig = Uint8Array.from(Buffer.from(v.deterministic_signature_hex, "hex"));
+
+  const seed = rand(32);
+  const { secretKey: sk, publicKey: pk } = nobleMlDsa44.keygen(seed);
+  const msg = rand(100);
+  const sig = nobleMlDsa44.sign(msg, sk);
+
+  type MlDsaCase = { label: string; expected: boolean; args: [Uint8Array, Uint8Array, Uint8Array] };
+
+  function corpus(): MlDsaCase[] {
+    const cases: MlDsaCase[] = [
+      { label: "cross-SDK fixture vector", expected: true, args: [vectorSig, vectorMsg, vectorPk] },
+      { label: "fresh hedged signature", expected: true, args: [sig, msg, pk] },
+      { label: "wrong message", expected: false, args: [sig, flipBit(msg, 0), pk] },
+      { label: "empty message", expected: false, args: [sig, new Uint8Array(), pk] },
+      { label: "wrong public key", expected: false, args: [sig, msg, vectorPk] },
+      { label: "public key bit flip", expected: false, args: [sig, msg, flipBit(pk, 1311)] },
+      { label: "truncated signature", expected: false, args: [sig.subarray(0, 2419), msg, pk] },
+      { label: "extended signature", expected: false, args: [concat(sig, new Uint8Array(1)), msg, pk] },
+      { label: "short public key", expected: false, args: [sig, msg, pk.subarray(0, 1311)] },
+      { label: "all-zero signature", expected: false, args: [new Uint8Array(2420), msg, pk] },
+    ];
+    for (const i of [0, 31, 32, 1000, 2419]) {
+      cases.push({ label: `signature bit flip @${i}`, expected: false, args: [flipBit(sig, i), msg, pk] });
+    }
+    return cases;
+  }
+
+  function expectMlDsaParity(nativeBackend: MlDsa44Backend): void {
+    const cases = corpus();
+    const results = cases.map((c) => ({
+      label: c.label,
+      native: nativeBackend.verify(...c.args),
+      noble: nobleMlDsa44.verify(...c.args),
+    }));
+    expect(results).toEqual(cases.map((c) => ({ label: c.label, native: c.expected, noble: c.expected })));
+  }
+
+  it("derives the cross-SDK vector public key byte-for-byte", () => {
+    const backend = createNodeMlDsa44Backend(mlDsaNc, strictMlDsa44Fallback());
+    const { publicKey, secretKey } = backend.keygen(Uint8Array.from(Buffer.from(v.seed_hex, "hex")));
+    expect(Buffer.from(publicKey).toString("hex")).toBe(v.public_key_hex);
+    expect(Buffer.from(backend.getPublicKey(secretKey)).toString("hex")).toBe(v.public_key_hex);
+  });
+
+  it("verifies natively with raw key import and agrees with noble on the corpus", () => {
+    expect(probeNodeMlDsa44(mlDsaNc)).toBe("raw");
+    expectMlDsaParity(createNodeMlDsa44Backend(mlDsaNc, strictMlDsa44Fallback()));
+  });
+
+  it("verifies natively with SPKI DER key import (Node.js 24.8 - 24.14) and agrees with noble", () => {
+    const derOnly: NodeMlDsaCryptoLike = {
+      createPublicKey: (input) => {
+        if (input.format === "raw-public") throw new Error("raw-public unsupported");
+        return mlDsaNc.createPublicKey(input);
+      },
+      verify: (...args) => mlDsaNc.verify(...args),
+    };
+    expect(probeNodeMlDsa44(derOnly)).toBe("der");
+    expectMlDsaParity(createNodeMlDsa44Backend(derOnly, strictMlDsa44Fallback()));
+  });
+});
+
+describe("ML-DSA-44 native capability probe", () => {
+  it("reports unsupported when OpenSSL imports the key untyped (Node.js 22 behavior)", () => {
+    const untyped: NodeMlDsaCryptoLike = {
+      createPublicKey: (input) => {
+        if (input.format === "raw-public") throw new Error("raw-public unsupported");
+        return { asymmetricKeyType: undefined };
+      },
+      verify: () => false,
+    };
+    expect(probeNodeMlDsa44(untyped)).toBe("unsupported");
+
+    let fallbackCalls = 0;
+    const backend = createNodeMlDsa44Backend(untyped, {
+      ...nobleMlDsa44,
+      verify: () => {
+        fallbackCalls += 1;
+        return true;
+      },
+    });
+    expect(backend.verify(new Uint8Array(2420), new Uint8Array(1), new Uint8Array(1312))).toBe(true);
+    expect(fallbackCalls).toBe(1);
+  });
+
+  it.runIf(!hasNativeMlDsa44)("reports unsupported on this runtime's real node:crypto", () => {
+    expect(probeNodeMlDsa44(nodeCryptoModule as unknown as NodeMlDsaCryptoLike)).toBe("unsupported");
   });
 });
