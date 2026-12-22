@@ -165,8 +165,9 @@ export function memoizeAsync<T>(
     // Evict old entries if needed before adding new one
     evictIfNeeded();
 
-    // Cache the result with a timestamp
-    cache.set(key, { value: result, timestamp: now, lastAccess: now, ttlMs });
+    // Cache the result with a post-resolution timestamp so slow async calls are not immediately expired
+    const cachedAt = Date.now();
+    cache.set(key, { value: result, timestamp: cachedAt, lastAccess: cachedAt, ttlMs });
 
     // Ensure cleanup is running
     ensureCleanupInterval();
@@ -232,6 +233,10 @@ export function memoize<T>(func: (...args: any[]) => T, key: string, ttlMs?: num
  */
 export function clearMemoizeCache(): void {
   cache.clear();
+  if (cleanupIntervalId !== null) {
+    clearInterval(cleanupIntervalId);
+    cleanupIntervalId = null;
+  }
 }
 
 /**

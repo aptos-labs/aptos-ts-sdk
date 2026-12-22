@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { vi } from "vitest";
-import { memoizeAsync, memoize } from "../../src/utils/memoize.js";
+import { memoizeAsync, memoize, clearMemoizeCache } from "../../src/utils/memoize.js";
 
 describe("memoize", () => {
   describe("memoizeAsync", () => {
@@ -199,5 +199,26 @@ describe("memoize", () => {
       // Ensure the async function was called twice (once for each cache key)
       expect(func).toHaveBeenCalledTimes(2);
     });
+  });
+
+  test("memoizeAsync stamps TTL after async resolution so slow calls are cached", async () => {
+    clearMemoizeCache();
+    let calls = 0;
+    const slowFn = memoizeAsync(
+      async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        return `result-${calls}`;
+      },
+      "test-slow-async-ttl",
+      40,
+    );
+
+    const first = await slowFn();
+    const second = await slowFn();
+    expect(first).toBe("result-1");
+    expect(second).toBe("result-1");
+    expect(calls).toBe(1);
+    clearMemoizeCache();
   });
 });
