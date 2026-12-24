@@ -64,6 +64,39 @@ describe("MlDsa44PublicKey", () => {
     expect(publicKey2.toUint8Array()).toEqual(publicKeyBytes);
   });
 
+  it("should format and parse AIP-80 public keys (ml-dsa-44-pub-0x...)", () => {
+    const publicKey = MlDsa44PrivateKey.generate().publicKey();
+    const rawHex = publicKey.toString();
+    const aip80 = publicKey.toAIP80String();
+    expect(aip80).toBe(`ml-dsa-44-pub-${rawHex}`);
+    expect(rawHex.startsWith("0x")).toBe(true);
+
+    expect(new MlDsa44PublicKey(aip80).toUint8Array()).toEqual(publicKey.toUint8Array());
+    expect(new MlDsa44PublicKey(aip80, true).toUint8Array()).toEqual(publicKey.toUint8Array());
+    expect(new MlDsa44PublicKey(aip80, false).toUint8Array()).toEqual(publicKey.toUint8Array());
+
+    const rawHexNoPrefix = rawHex.slice(2);
+    // Strict mode requires literal lowercase 'ml-dsa-44-pub-0x'
+    expect(() => new MlDsa44PublicKey(rawHex, true)).toThrow();
+    expect(() => new MlDsa44PublicKey(publicKey.toUint8Array(), true)).toThrow();
+    expect(() => new MlDsa44PublicKey(`ml-dsa-44-pub-${rawHexNoPrefix}`, true)).toThrow();
+    expect(() => new MlDsa44PublicKey(`ml-dsa-44-pub-0X${rawHexNoPrefix}`, true)).toThrow();
+    expect(() => new MlDsa44PublicKey(` ${aip80}`, true)).toThrow();
+    expect(() => new MlDsa44PublicKey(`${aip80} `, true)).toThrow();
+    expect(() => new MlDsa44PublicKey(`ed25519-pub-${rawHex}`, true)).toThrow();
+    // Non-strict mode also rejects malformed AIP-80 prefix without lowercase 0x
+    expect(() => new MlDsa44PublicKey(`ml-dsa-44-pub-${rawHexNoPrefix}`)).toThrow();
+    expect(() => new MlDsa44PublicKey(`ml-dsa-44-pub-0X${rawHexNoPrefix}`)).toThrow();
+  });
+
+  it("isInstance returns false safely for null, undefined, and non-object inputs", () => {
+    expect(MlDsa44PublicKey.isInstance(null as never)).toBe(false);
+    expect(MlDsa44PublicKey.isInstance(undefined as never)).toBe(false);
+    expect(MlDsa44PublicKey.isInstance("not-a-key" as never)).toBe(false);
+    expect(MlDsa44PublicKey.isInstance(42 as never)).toBe(false);
+    expect(MlDsa44PublicKey.isInstance({} as never)).toBe(false);
+  });
+
   it.each([0, 32, MlDsa44PublicKey.LENGTH - 1, MlDsa44PublicKey.LENGTH + 1])(
     "should throw an error with invalid input length (%i bytes)",
     (length) => {
@@ -151,6 +184,12 @@ describe("MlDsa44PrivateKey", () => {
 
     // Non-AIP-80 hex must fail in strict mode
     expect(() => new MlDsa44PrivateKey(privateKey.toHexString(), true)).toThrow();
+    // Strict mode requires literal lowercase '0x' immediately after 'ml-dsa-44-priv-'
+    const seedHexNoPrefix = privateKey.toHexString().slice(2);
+    expect(() => new MlDsa44PrivateKey(`ml-dsa-44-priv-${seedHexNoPrefix}`, true)).toThrow();
+    expect(() => new MlDsa44PrivateKey(`ml-dsa-44-priv-0X${seedHexNoPrefix}`, true)).toThrow();
+    expect(() => new MlDsa44PrivateKey(` ${aip80}`, true)).toThrow();
+    expect(() => new MlDsa44PrivateKey(`${aip80} `, true)).toThrow();
 
     // Ed25519 and Secp256k1 AIP-80 round-trips remain intact
     const edKey = Ed25519PrivateKey.generate();
@@ -239,6 +278,32 @@ describe("MlDsa44Signature", () => {
 
     expect(signature).toBeInstanceOf(MlDsa44Signature);
     expect(signature.toUint8Array().length).toBe(MlDsa44Signature.LENGTH);
+  });
+
+  it("should format and parse AIP-80 signatures (ml-dsa-44-sig-0x...)", () => {
+    const privateKey = MlDsa44PrivateKey.generate();
+    const signature = privateKey.sign(new TextEncoder().encode("hello aptos"));
+    const rawHex = signature.toString();
+    const aip80 = signature.toAIP80String();
+    expect(aip80).toBe(`ml-dsa-44-sig-${rawHex}`);
+    expect(rawHex.startsWith("0x")).toBe(true);
+
+    expect(new MlDsa44Signature(aip80).toUint8Array()).toEqual(signature.toUint8Array());
+    expect(new MlDsa44Signature(aip80, true).toUint8Array()).toEqual(signature.toUint8Array());
+    expect(new MlDsa44Signature(aip80, false).toUint8Array()).toEqual(signature.toUint8Array());
+
+    const rawHexNoPrefix = rawHex.slice(2);
+    // Strict mode requires literal lowercase 'ml-dsa-44-sig-0x'
+    expect(() => new MlDsa44Signature(rawHex, true)).toThrow();
+    expect(() => new MlDsa44Signature(signature.toUint8Array(), true)).toThrow();
+    expect(() => new MlDsa44Signature(`ml-dsa-44-sig-${rawHexNoPrefix}`, true)).toThrow();
+    expect(() => new MlDsa44Signature(`ml-dsa-44-sig-0X${rawHexNoPrefix}`, true)).toThrow();
+    expect(() => new MlDsa44Signature(` ${aip80}`, true)).toThrow();
+    expect(() => new MlDsa44Signature(`${aip80} `, true)).toThrow();
+    expect(() => new MlDsa44Signature(`ed25519-sig-${rawHex}`, true)).toThrow();
+    // Non-strict mode also rejects malformed AIP-80 prefix without lowercase 0x
+    expect(() => new MlDsa44Signature(`ml-dsa-44-sig-${rawHexNoPrefix}`)).toThrow();
+    expect(() => new MlDsa44Signature(`ml-dsa-44-sig-0X${rawHexNoPrefix}`)).toThrow();
   });
 
   it("should produce a 2,420 zero-byte simulation placeholder signature", () => {
@@ -433,19 +498,26 @@ describe("MlDsa44PrivateKey key material handling", () => {
 });
 
 describe("MlDsa44PrivateKey clear()", () => {
-  it("zeros the seed and the expanded 2,560-byte secret key and is idempotent", () => {
+  it("zeros the seed and the expanded 2,560-byte secret key, releases references, and is idempotent", () => {
     const privateKey = MlDsa44PrivateKey.generate();
     privateKey.publicKey(); // derive and cache the expanded secret key so clear() must wipe it
-    // toUint8Array() returns a copy, so inspect the key's own backing buffer directly.
-    const seedBytes = (privateKey as unknown as { seed: Hex }).seed.toUint8Array();
+    // toUint8Array() returns a copy, so inspect the key's own backing buffers directly.
+    const internals = privateKey as unknown as {
+      seed: Hex;
+      secretKey?: Uint8Array;
+      cachedPublicKey?: Uint8Array;
+    };
+    const seedBytes = internals.seed.toUint8Array();
+    const secretKeyBytes = internals.secretKey;
     expect(seedBytes.some((b) => b !== 0)).toBe(true);
+    expect(secretKeyBytes).toHaveLength(2560);
     expect(privateKey.isCleared()).toBe(false);
     privateKey.clear();
     expect(privateKey.isCleared()).toBe(true);
     expect(seedBytes.every((b) => b === 0)).toBe(true);
-    const secretKey = (privateKey as unknown as { secretKey?: Uint8Array }).secretKey;
-    expect(secretKey).toHaveLength(2560);
-    expect(secretKey?.every((b) => b === 0)).toBe(true);
+    expect(secretKeyBytes?.every((b) => b === 0)).toBe(true);
+    expect(internals.secretKey).toBeUndefined();
+    expect(internals.cachedPublicKey).toBeUndefined();
     expect(() => privateKey.clear()).not.toThrow();
   });
 

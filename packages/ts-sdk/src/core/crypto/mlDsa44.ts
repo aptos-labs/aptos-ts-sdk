@@ -23,7 +23,7 @@ import { Signature } from "./signature.js";
 import { registerSingleKeyScheme } from "./singleKeySchemeRegistry.js";
 import { convertSigningMessage } from "./utils.js";
 
-const ML_DSA_44_HARDENED_PATH_REGEX = /^m\/44'\/637'\/[0-9]+'\/[0-9]+'\/[0-9]+'$/;
+const ML_DSA_44_HARDENED_PATH_REGEX = /^m\/44'\/637'\/(?:0|[1-9][0-9]*)'\/(?:0|[1-9][0-9]*)'\/(?:0|[1-9][0-9]*)'$/;
 
 function isValidMlDsa44DerivationPath(path: string): boolean {
   if (!ML_DSA_44_HARDENED_PATH_REGEX.test(path)) {
@@ -33,6 +33,29 @@ function isValidMlDsa44DerivationPath(path: string): boolean {
     const index = Number(segment);
     return Number.isSafeInteger(index) && index >= 0 && index < HARDENED_OFFSET;
   });
+}
+
+function parseMlDsa44HexInput(hexInput: HexInput, aip80Prefix: string, kind: string, strict?: boolean): Hex {
+  if (typeof hexInput === "string") {
+    if (strict) {
+      if (!hexInput.startsWith(`${aip80Prefix}0x`)) {
+        throw new Error(`Invalid AIP-80 ML-DSA-44 ${kind}. Must start with '${aip80Prefix}0x'.`);
+      }
+      return Hex.fromHexString(hexInput.slice(aip80Prefix.length));
+    }
+    if (hexInput.startsWith(aip80Prefix)) {
+      const remainder = hexInput.slice(aip80Prefix.length);
+      if (!remainder.startsWith("0x")) {
+        throw new Error(`Invalid AIP-80 ML-DSA-44 ${kind}. Must start with '${aip80Prefix}0x'.`);
+      }
+      return Hex.fromHexString(remainder);
+    }
+    return Hex.fromHexString(hexInput);
+  }
+  if (strict) {
+    throw new Error(`Invalid AIP-80 ML-DSA-44 ${kind}. Strict mode requires an AIP-80 string.`);
+  }
+  return Hex.fromHexInput(hexInput);
 }
 
 function normalizeMnemonic(mnemonic: string): string {
@@ -60,6 +83,13 @@ export class MlDsa44PublicKey extends PublicKey {
   static readonly LENGTH: number = 1312;
 
   /**
+   * AIP-80 prefix for ML-DSA-44 public keys
+   * @group Implementation
+   * @category Serialization
+   */
+  static readonly AIP80_PREFIX: string = "ml-dsa-44-pub-";
+
+  /**
    * Hex value of the public key
    * @private
    * @group Implementation
@@ -75,18 +105,19 @@ export class MlDsa44PublicKey extends PublicKey {
   public readonly keyType: string = "ml-dsa-44";
 
   /**
-   * Create a new PublicKey instance from a HexInput, which can be a string or Uint8Array.
-   * This constructor validates the length of the provided public key data.
+   * Create a new PublicKey instance from a HexInput, which can be a hex string, AIP-80 string (`ml-dsa-44-pub-0x...`),
+   * or Uint8Array. This constructor validates the length of the provided public key data.
    *
    * @param hexInput - A HexInput (string or Uint8Array) representing the public key data.
+   * @param strict - If true, the input must be an AIP-80 string starting with `ml-dsa-44-pub-0x`.
    * @throws Error if the length of the public key data is not equal to MlDsa44PublicKey.LENGTH.
    * @group Implementation
    * @category Serialization
    */
-  constructor(hexInput: HexInput) {
+  constructor(hexInput: HexInput, strict?: boolean) {
     super();
 
-    const hex = Hex.fromHexInput(hexInput);
+    const hex = parseMlDsa44HexInput(hexInput, MlDsa44PublicKey.AIP80_PREFIX, "public key", strict);
     const { length } = hex.toUint8Array();
     if (length !== MlDsa44PublicKey.LENGTH) {
       throw new Error(`PublicKey length should be ${MlDsa44PublicKey.LENGTH}, received ${length}`);
@@ -150,6 +181,19 @@ export class MlDsa44PublicKey extends PublicKey {
     return this.key.toUint8Array();
   }
 
+  /**
+   * Get the public key as an AIP-80 compliant hex string (`ml-dsa-44-pub-0x...`).
+   *
+   * [Read about AIP-80](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-80.md)
+   *
+   * @returns AIP-80 compliant string representation of the public key.
+   * @group Implementation
+   * @category Serialization
+   */
+  toAIP80String(): string {
+    return `${MlDsa44PublicKey.AIP80_PREFIX}${this.key.toString()}`;
+  }
+
   // endregion
 
   // region Serializable
@@ -201,6 +245,8 @@ export class MlDsa44PublicKey extends PublicKey {
    */
   static isInstance(publicKey: PublicKey): publicKey is MlDsa44PublicKey {
     return (
+      publicKey != null &&
+      typeof publicKey === "object" &&
       "key" in publicKey &&
       (publicKey.key as any)?.data?.length === MlDsa44PublicKey.LENGTH &&
       "keyType" in publicKey &&
@@ -286,6 +332,12 @@ export class MlDsa44PrivateKey extends Serializable implements PrivateKey {
   constructor(hexInput: HexInput, strict?: boolean) {
     super();
 
+    if (strict && typeof hexInput === "string") {
+      const aip80Prefix = PrivateKey.AIP80_PREFIXES[PrivateKeyVariants.MlDsa44];
+      if (!hexInput.startsWith(`${aip80Prefix}0x`)) {
+        throw new Error(`Invalid AIP-80 ML-DSA-44 private key. Must start with '${aip80Prefix}0x'.`);
+      }
+    }
     const privateKeyHex = PrivateKey.parseHexInput(hexInput, PrivateKeyVariants.MlDsa44, strict);
     if (privateKeyHex.toUint8Array().length !== MlDsa44PrivateKey.LENGTH) {
       throw new Error(`PrivateKey length should be ${MlDsa44PrivateKey.LENGTH}`);
@@ -417,6 +469,7 @@ export class MlDsa44PrivateKey extends Serializable implements PrivateKey {
         // Pass 4: Zeros pattern (final state)
         keyBytes.fill(0);
       }
+      this.secretKey = undefined;
       this.cachedPublicKey = undefined;
       this.cleared = true;
     }
@@ -593,6 +646,13 @@ export class MlDsa44Signature extends Signature {
   static readonly LENGTH = 2420;
 
   /**
+   * AIP-80 prefix for ML-DSA-44 signatures
+   * @group Implementation
+   * @category Serialization
+   */
+  static readonly AIP80_PREFIX: string = "ml-dsa-44-sig-";
+
+  /**
    * The signature bytes
    * @private
    * @group Implementation
@@ -603,15 +663,16 @@ export class MlDsa44Signature extends Signature {
   // region Constructors
 
   /**
-   * Create a new Signature instance from a Uint8Array or String.
+   * Create a new Signature instance from a Uint8Array, hex string, or AIP-80 string (`ml-dsa-44-sig-0x...`).
    *
    * @param hexInput A HexInput (string or Uint8Array)
+   * @param strict If true, the input must be an AIP-80 string starting with `ml-dsa-44-sig-0x`.
    * @group Implementation
    * @category Serialization
    */
-  constructor(hexInput: HexInput) {
+  constructor(hexInput: HexInput, strict?: boolean) {
     super();
-    const data = Hex.fromHexInput(hexInput);
+    const data = parseMlDsa44HexInput(hexInput, MlDsa44Signature.AIP80_PREFIX, "signature", strict);
     if (data.toUint8Array().length !== MlDsa44Signature.LENGTH) {
       throw new Error(`Signature length should be ${MlDsa44Signature.LENGTH}, received ${data.toUint8Array().length}`);
     }
@@ -624,6 +685,19 @@ export class MlDsa44Signature extends Signature {
 
   toUint8Array(): Uint8Array {
     return this.data.toUint8Array();
+  }
+
+  /**
+   * Get the signature as an AIP-80 compliant hex string (`ml-dsa-44-sig-0x...`).
+   *
+   * [Read about AIP-80](https://github.com/aptos-foundation/AIPs/blob/main/aips/aip-80.md)
+   *
+   * @returns AIP-80 compliant string representation of the signature.
+   * @group Implementation
+   * @category Serialization
+   */
+  toAIP80String(): string {
+    return `${MlDsa44Signature.AIP80_PREFIX}${this.data.toString()}`;
   }
 
   // endregion
