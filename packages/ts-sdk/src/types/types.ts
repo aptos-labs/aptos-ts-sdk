@@ -179,6 +179,7 @@ export enum PrivateKeyVariants {
   Secp256k1 = "secp256k1",
   Secp256r1 = "secp256r1",
   SlhDsaSha2128s = "slh-dsa-sha2-128s",
+  MlDsa44 = "ml-dsa-44",
 }
 
 /**
@@ -194,6 +195,10 @@ export enum AnyPublicKeyVariant {
    * Post-quantum signature scheme (SLH-DSA-SHA2-128s).
    */
   SlhDsaSha2_128s = 5,
+  /**
+   * Post-quantum signature scheme (FIPS 204 ML-DSA-44).
+   */
+  MlDsa44 = 6,
 }
 
 export function anyPublicKeyVariantToString(variant: AnyPublicKeyVariant): string {
@@ -210,8 +215,12 @@ export function anyPublicKeyVariantToString(variant: AnyPublicKeyVariant): strin
       return "federated_keyless";
     case AnyPublicKeyVariant.SlhDsaSha2_128s:
       return "slh_dsa_sha2_128s";
-    default:
-      throw new Error("Unknown public key variant");
+    case AnyPublicKeyVariant.MlDsa44:
+      return "ml_dsa_44";
+    default: {
+      const _exhaustive: never = variant;
+      throw new Error(`Unknown public key variant: ${String(_exhaustive)}`);
+    }
   }
 }
 
@@ -227,6 +236,10 @@ export enum AnySignatureVariant {
    * Post-quantum signature scheme (SLH-DSA-SHA2-128s).
    */
   SlhDsaSha2_128s = 4,
+  /**
+   * Post-quantum signature scheme (FIPS 204 ML-DSA-44).
+   */
+  MlDsa44 = 5,
 }
 
 /**
@@ -1841,6 +1854,10 @@ export enum SigningSchemeInput {
    * For SlhDsaSha2128s
    */
   SlhDsaSha2128s = 3,
+  /**
+   * For MlDsa44
+   */
+  MlDsa44 = 4,
 }
 
 /**
@@ -1900,7 +1917,13 @@ export type GenerateAccountWithSingleSignerSlhDsaSha2128sKey = {
   legacy?: false;
 };
 
+export type GenerateAccountWithSingleSignerMlDsa44Key = {
+  scheme: SigningSchemeInput.MlDsa44;
+  legacy?: false;
+};
+
 export type GenerateAccount =
   | GenerateAccountWithEd25519
   | GenerateAccountWithSingleSignerSecp256k1Key
-  | GenerateAccountWithSingleSignerSlhDsaSha2128sKey;
+  | GenerateAccountWithSingleSignerSlhDsaSha2128sKey
+  | GenerateAccountWithSingleSignerMlDsa44Key;

@@ -17,9 +17,10 @@ import { AccountAddress } from "../../../src/core/index.js";
 import { Ed25519PrivateKey, Ed25519PublicKey, Ed25519Signature } from "../../../src/core/crypto/ed25519.js";
 import { Secp256k1PrivateKey } from "../../../src/core/crypto/secp256k1.js";
 import { KeylessPublicKey } from "../../../src/core/crypto/keyless.js";
-import { MultiKey } from "../../../src/core/crypto/multiKey.js";
+import { MultiKey, MultiKeySignature } from "../../../src/core/crypto/multiKey.js";
 import { MultiEd25519PublicKey, MultiEd25519Signature } from "../../../src/core/crypto/multiEd25519.js";
 import { AnyPublicKey, AnySignature } from "../../../src/core/crypto/singleKey.js";
+import { MlDsa44PublicKey, MlDsa44Signature } from "../../../src/ml-dsa-44.js";
 import { SlhDsaSha2128sPublicKey, SlhDsaSha2128sSignature } from "../../../src/slh-dsa-sha2-128s.js";
 import { U64 } from "../../../src/bcs/serializable/movePrimitives.js";
 import { AnyPublicKeyVariant } from "../../../src/types/types.js";
@@ -724,19 +725,126 @@ describe("transactionBuilder/transactionBuilder", () => {
       const slhPk = new AnyPublicKey(
         new SlhDsaSha2128sPublicKey(new Uint8Array(SlhDsaSha2128sPublicKey.LENGTH).fill(3)),
       );
+      const mlDsaPk = new AnyPublicKey(new MlDsa44PublicKey(new Uint8Array(MlDsa44PublicKey.LENGTH).fill(4)));
       const mk = new MultiKey({
-        publicKeys: [ed.publicKey, keylessPk, slhPk],
-        signaturesRequired: 3,
+        publicKeys: [ed.publicKey, keylessPk, slhPk, mlDsaPk],
+        signaturesRequired: 4,
       });
       const auth = await getAuthenticatorForSimulation(mk);
       expect(auth).toBeInstanceOf(AccountAuthenticatorMultiKey);
       const multiKeyAuth = auth as AccountAuthenticatorMultiKey;
-      expect(multiKeyAuth.signatures.signatures).toHaveLength(3);
+      expect(multiKeyAuth.signatures.signatures).toHaveLength(4);
       expect(multiKeyAuth.signatures.signatures[0].signature).toBeInstanceOf(Ed25519Signature);
       expect(multiKeyAuth.signatures.signatures[2].signature).toBeInstanceOf(SlhDsaSha2128sSignature);
       expect(multiKeyAuth.signatures.signatures[2].signature.toUint8Array()).toHaveLength(
         SlhDsaSha2128sSignature.LENGTH,
       );
+      expect(multiKeyAuth.signatures.signatures[3].signature).toBeInstanceOf(MlDsa44Signature);
+      expect(multiKeyAuth.signatures.signatures[3].signature.toUint8Array()).toHaveLength(MlDsa44Signature.LENGTH);
+    });
+
+    it("emits only signaturesRequired dummy signatures for M-of-N ML-DSA-44 MultiKey simulation (2-of-20)", async () => {
+      const publicKeys = Array.from({ length: 20 }, (_, i) => {
+        const bytes = new Uint8Array(MlDsa44PublicKey.LENGTH);
+        bytes[0] = i + 1;
+        return new AnyPublicKey(new MlDsa44PublicKey(bytes));
+      });
+      const mk = new MultiKey({ publicKeys, signaturesRequired: 2 });
+
+      const auth = await getAuthenticatorForSimulation(mk);
+      expect(auth).toBeInstanceOf(AccountAuthenticatorMultiKey);
+      const multiKeyAuth = auth as AccountAuthenticatorMultiKey;
+      expect(multiKeyAuth.signatures.signatures).toHaveLength(2);
+      expect(multiKeyAuth.signatures.bitMapToSignerIndices()).toEqual([0, 1]);
+      expect(multiKeyAuth.signatures.bitmap).toEqual(mk.createBitmap({ bits: [0, 1] }));
+      for (const sig of multiKeyAuth.signatures.signatures) {
+        expect(sig.signature).toBeInstanceOf(MlDsa44Signature);
+        expect(sig.signature.toUint8Array()).toHaveLength(MlDsa44Signature.LENGTH);
+      }
+
+      const simple = new SimpleTransaction(makeRaw());
+      const simulatedBytes = await generateSignedTransactionForSimulation({
+        transaction: simple,
+        signerPublicKey: mk,
+      });
+      const signedAuth = new AccountAuthenticatorMultiKey(
+        mk,
+        new MultiKeySignature({
+          signatures: [
+            new AnySignature(new MlDsa44Signature(new Uint8Array(MlDsa44Signature.LENGTH).fill(0x11))),
+            new AnySignature(new MlDsa44Signature(new Uint8Array(MlDsa44Signature.LENGTH).fill(0x22))),
+          ],
+          bitmap: mk.createBitmap({ bits: [0, 1] }),
+        }),
+      );
+      const signedBytes = generateSignedTransaction({
+        transaction: simple,
+        senderAuthenticator: signedAuth,
+      });
+      expect(simulatedBytes.length).toBe(signedBytes.length);
+      expect(simulatedBytes.length).toBeLessThanOrEqual(65_536);
+    });
+
+    it("selects smallest simulation signatures in ascending index order for mixed [SLH-DSA, ML-DSA-44] MultiKey", async () => {
+      const slhPk = new AnyPublicKey(
+        new SlhDsaSha2128sPublicKey(new Uint8Array(SlhDsaSha2128sPublicKey.LENGTH).fill(3)),
+      );
+      const mlDsaPk = new AnyPublicKey(new MlDsa44PublicKey(new Uint8Array(MlDsa44PublicKey.LENGTH).fill(4)));
+      const ed = Account.generate();
+
+      // 1-of-2 [SLH-DSA, ML-DSA-44]: must pick index 1 (ML-DSA-44, 2,420B) over index 0 (SLH-DSA, 7,856B)
+      const mkPq = new MultiKey({ publicKeys: [slhPk, mlDsaPk], signaturesRequired: 1 });
+      const authPq = (await getAuthenticatorForSimulation(mkPq)) as AccountAuthenticatorMultiKey;
+      expect(authPq).toBeInstanceOf(AccountAuthenticatorMultiKey);
+      expect(authPq.signatures.signatures).toHaveLength(1);
+      expect(authPq.signatures.bitMapToSignerIndices()).toEqual([1]);
+      expect(authPq.signatures.bitmap).toEqual(mkPq.createBitmap({ bits: [1] }));
+      expect(authPq.signatures.signatures[0].signature).toBeInstanceOf(MlDsa44Signature);
+      expect(authPq.signatures.signatures[0].signature.toUint8Array()).toHaveLength(MlDsa44Signature.LENGTH);
+
+      // 2-of-3 [SLH-DSA, ML-DSA-44, Ed25519]: must pick indices [1, 2] sorted ascending (ML-DSA-44 then Ed25519)
+      const mkMixed = new MultiKey({ publicKeys: [slhPk, mlDsaPk, ed.publicKey], signaturesRequired: 2 });
+      const authMixed = (await getAuthenticatorForSimulation(mkMixed)) as AccountAuthenticatorMultiKey;
+      expect(authMixed).toBeInstanceOf(AccountAuthenticatorMultiKey);
+      expect(authMixed.signatures.signatures).toHaveLength(2);
+      expect(authMixed.signatures.bitMapToSignerIndices()).toEqual([1, 2]);
+      expect(authMixed.signatures.bitmap).toEqual(mkMixed.createBitmap({ bits: [1, 2] }));
+      expect(authMixed.signatures.signatures[0].signature).toBeInstanceOf(MlDsa44Signature);
+      expect(authMixed.signatures.signatures[1].signature).toBeInstanceOf(Ed25519Signature);
+    });
+
+    it("uses a 2,420-byte ML-DSA-44 placeholder signature for AnyPublicKey and bare MlDsa44PublicKey", async () => {
+      const bareMlDsaPublicKey = new MlDsa44PublicKey(new Uint8Array(MlDsa44PublicKey.LENGTH).fill(7));
+      const anyMlDsaPublicKey = new AnyPublicKey(bareMlDsaPublicKey);
+
+      expect(Ed25519PublicKey.isInstance(bareMlDsaPublicKey)).toBe(false);
+
+      const authFromAny = await getAuthenticatorForSimulation(anyMlDsaPublicKey);
+      expect(authFromAny).toBeInstanceOf(AccountAuthenticatorSingleKey);
+      const singleFromAny = authFromAny as AccountAuthenticatorSingleKey;
+      expect(singleFromAny.public_key.variant).toBe(AnyPublicKeyVariant.MlDsa44);
+      expect(singleFromAny.signature.signature).toBeInstanceOf(MlDsa44Signature);
+      expect(singleFromAny.signature.signature.toUint8Array()).toHaveLength(MlDsa44Signature.LENGTH);
+
+      const authFromBare = await getAuthenticatorForSimulation(bareMlDsaPublicKey);
+      expect(authFromBare).toBeInstanceOf(AccountAuthenticatorSingleKey);
+      expect(authFromBare.bcsToBytes()).toEqual(authFromAny.bcsToBytes());
+
+      // Serialized simulated SignedTransaction matches the exact byte size of an ML-DSA-44 SignedTransaction
+      const simple = new SimpleTransaction(makeRaw());
+      const simulatedBytes = await generateSignedTransactionForSimulation({
+        transaction: simple,
+        signerPublicKey: anyMlDsaPublicKey,
+      });
+      const signedAuth = new AccountAuthenticatorSingleKey(
+        anyMlDsaPublicKey,
+        new AnySignature(new MlDsa44Signature(new Uint8Array(MlDsa44Signature.LENGTH).fill(0xab))),
+      );
+      const signedBytes = generateSignedTransaction({
+        transaction: simple,
+        senderAuthenticator: signedAuth,
+      });
+      expect(simulatedBytes.length).toBe(signedBytes.length);
     });
 
     it("uses a 7,856-byte SLH-DSA placeholder signature for AnyPublicKey and bare SlhDsaSha2128sPublicKey", async () => {

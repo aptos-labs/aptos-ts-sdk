@@ -4,7 +4,7 @@
 import type { Account } from "./Account.js";
 import { MultiKey, MultiKeySignature, PublicKey } from "../core/crypto/index.js";
 import { AccountAddress, AccountAddressInput } from "../core/accountAddress.js";
-import { HexInput, SigningScheme } from "../types/index.js";
+import { AnyPublicKeyVariant, HexInput, SigningScheme } from "../types/index.js";
 import { AccountAuthenticatorMultiKey } from "../transactions/authenticator/account.js";
 import { AnyRawTransaction } from "../transactions/types.js";
 // Import from the lightweight keylessSigner module (no poseidon-lite dep) so
@@ -14,6 +14,25 @@ import { isKeylessSigner, type KeylessSigner } from "./keylessSigner.js";
 import { AptosConfig } from "../api/aptosConfig.js";
 import { SingleKeyAccount, SingleKeySigner, SingleKeySignerOrLegacyEd25519Account } from "./SingleKeyAccount.js";
 import { Ed25519Account } from "./Ed25519Account.js";
+
+function minAnySignatureBcsLength(variant: AnyPublicKeyVariant): number {
+  switch (variant) {
+    case AnyPublicKeyVariant.Ed25519:
+    case AnyPublicKeyVariant.Secp256k1:
+    case AnyPublicKeyVariant.Secp256r1:
+    case AnyPublicKeyVariant.Keyless:
+    case AnyPublicKeyVariant.FederatedKeyless:
+      return 66;
+    case AnyPublicKeyVariant.MlDsa44:
+      return 2423;
+    case AnyPublicKeyVariant.SlhDsaSha2_128s:
+      return 7859;
+    default: {
+      const exhaustive: never = variant;
+      throw new Error(`Unsupported AnyPublicKeyVariant: ${String(exhaustive)}`);
+    }
+  }
+}
 
 /**
  * Arguments required to verify a multi-key signature against a given message.
@@ -39,6 +58,13 @@ export interface VerifyMultiKeySignatureArgs {
  * @category Account (On-Chain Model)
  */
 export class MultiKeyAccount implements Account, KeylessSigner {
+  /**
+   * Maximum serialized Aptos SignedTransaction size in bytes (64 KiB) enforced on-chain.
+   * @group Implementation
+   * @category Account (On-Chain Model)
+   */
+  static readonly MAX_SIGNED_TRANSACTION_BYTES = 65_536;
+
   /**
    * Public key associated with the account
    * @group Implementation
@@ -78,6 +104,10 @@ export class MultiKeyAccount implements Account, KeylessSigner {
   readonly signerIndicies: number[];
 
   readonly signaturesBitmap: Uint8Array;
+
+  private readonly publicKeyBcsLength: number;
+
+  private readonly minAuthenticatorBytes: number;
 
   /**
    * Constructs a MultiKeyAccount instance, which requires multiple signatures for transactions.
@@ -135,6 +165,21 @@ export class MultiKeyAccount implements Account, KeylessSigner {
     // This bitmap is used during signature verification to identify which public keys
     // should be used to verify each signature
     this.signaturesBitmap = this.publicKey.createBitmap({ bits: bitPositions });
+
+    this.publicKeyBcsLength = this.publicKey.bcsToBytes().length;
+    let minSignaturesBytes = 0;
+    for (const index of this.signerIndicies) {
+      minSignaturesBytes += minAnySignatureBcsLength(this.publicKey.publicKeys[index].variant);
+    }
+    // AccountAuthenticatorVariant.MultiKey (1B) + MultiKey BCS + signatures vec len (1B, <= 32)
+    // + sum(AnySignature BCS) + bitmap len (1B, <= 4) + bitmap bytes
+    this.minAuthenticatorBytes =
+      1 + this.publicKeyBcsLength + 1 + minSignaturesBytes + 1 + this.signaturesBitmap.length;
+    if (this.minAuthenticatorBytes >= MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES) {
+      throw new Error(
+        `MultiKey authenticator size (${this.minAuthenticatorBytes} bytes) exceeds maximum Aptos signed transaction size of ${MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES} bytes (64 KiB)`,
+      );
+    }
   }
 
   /**
@@ -245,11 +290,28 @@ export class MultiKeyAccount implements Account, KeylessSigner {
    * @category Account (On-Chain Model)
    */
   signTransaction(transaction: AnyRawTransaction): MultiKeySignature {
+    const rawTxnBytes = transaction.rawTransaction.bcsToBytes().length;
+    const minSignedTxnBytes = rawTxnBytes + 1 + this.minAuthenticatorBytes;
+    if (minSignedTxnBytes > MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES) {
+      throw new Error(
+        `MultiKey signed transaction size (at least ${minSignedTxnBytes} bytes) exceeds maximum Aptos signed transaction size of ${MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES} bytes (64 KiB)`,
+      );
+    }
+
     const signatures = [];
     for (const signer of this.signers) {
       signatures.push(signer.signTransaction(transaction));
     }
-    return new MultiKeySignature({ signatures, bitmap: this.signaturesBitmap });
+    const multiKeySignature = new MultiKeySignature({ signatures, bitmap: this.signaturesBitmap });
+
+    const actualSignedTxnBytes = rawTxnBytes + 1 + 1 + this.publicKeyBcsLength + multiKeySignature.bcsToBytes().length;
+    if (actualSignedTxnBytes > MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES) {
+      throw new Error(
+        `MultiKey signed transaction size (${actualSignedTxnBytes} bytes) exceeds maximum Aptos signed transaction size of ${MultiKeyAccount.MAX_SIGNED_TRANSACTION_BYTES} bytes (64 KiB)`,
+      );
+    }
+
+    return multiKeySignature;
   }
 
   /**

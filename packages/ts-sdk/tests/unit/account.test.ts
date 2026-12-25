@@ -205,6 +205,31 @@ describe("Account", () => {
       ).toThrow(expectedError);
     });
 
+    it("throws a helpful error when generating or deriving an ML-DSA-44 account before registering the scheme", () => {
+      const { mnemonic, path } = wallet;
+      const expectedGenerateError =
+        "ML-DSA-44 support is not registered. Import @aptos-labs/ts-sdk/ml-dsa-44 before generating an account.";
+      expect(() => Account.generate({ scheme: SigningSchemeInput.MlDsa44 })).toThrow(expectedGenerateError);
+      expect(() => SingleKeyAccount.generate({ scheme: SigningSchemeInput.MlDsa44 })).toThrow(expectedGenerateError);
+
+      const expectedDeriveError =
+        "ML-DSA-44 support is not registered. Import @aptos-labs/ts-sdk/ml-dsa-44 before deriving an account.";
+      expect(() =>
+        Account.fromDerivationPath({
+          path,
+          mnemonic,
+          scheme: SigningSchemeInput.MlDsa44,
+        }),
+      ).toThrow(expectedDeriveError);
+      expect(() =>
+        SingleKeyAccount.fromDerivationPath({
+          path,
+          mnemonic,
+          scheme: SigningSchemeInput.MlDsa44,
+        }),
+      ).toThrow(expectedDeriveError);
+    });
+
     it("throws on an unsupported signing scheme at runtime", () => {
       const { mnemonic, path } = wallet;
       const unsupportedScheme = 99 as SigningSchemeInput;
