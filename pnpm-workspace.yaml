@@ -14,7 +14,6 @@ minimumReleaseAgeExclude:
   - "@aptos-labs/*"
   - baseline-browser-mapping
   - caniuse-lite
-  - node-forge@1.6.0
 
 allowBuilds:
   esbuild: true
