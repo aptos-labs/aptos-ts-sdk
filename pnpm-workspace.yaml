@@ -14,6 +14,7 @@ minimumReleaseAgeExclude:
   - "@aptos-labs/*"
   - baseline-browser-mapping
   - caniuse-lite
+  - node-forge@1.6.0
 
 allowBuilds:
   esbuild: true
@@ -58,3 +59,4 @@ overrides:
   # which is archived at 1.2.1 and vulnerable to CVE-2025-71329 / CVE-2025-71330.
   # Force the 1.x-compatible drop-in that contains the infinite-loop DoS fixes.
   image-size: npm:image-size-next@1.2.2
+  node-forge: ^1.6.0
