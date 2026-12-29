@@ -4,6 +4,14 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Added
+
+- Add FIPS 204 ML-DSA-44 TypeScript examples (`ml_dsa_44_account`, `ml_dsa_44_transactions`, `ml_dsa_44_multisig`, `ml_dsa_44_multikey_size_limit`, `rotate_ml_dsa_44_key`, `rotate_ml_dsa_44_multikey`) demonstrating `@aptos-labs/ts-sdk/ml-dsa-44` SingleKey, MultiKey, AIP-80 encoding, SLIP-0010 HD derivation, hedged signing, simulation, key rotation, and on-chain multisig workflows.
+
+## Changed
+
+- Update `projects/gas-station` to `@aptos-labs/ts-sdk@^8.1.0` and register `@aptos-labs/ts-sdk/ml-dsa-44` and `@aptos-labs/ts-sdk/slh-dsa-sha2-128s` so the demo sponsor server deserializes post-quantum authenticators.
+
 # 8.1.0 (2026-12-25)
 
 ## Added
