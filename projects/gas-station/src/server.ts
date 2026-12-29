@@ -9,9 +9,11 @@ import {
   NetworkToNetworkName,
   SimpleTransaction,
 } from "@aptos-labs/ts-sdk";
+import "@aptos-labs/ts-sdk/ml-dsa-44";
+import "@aptos-labs/ts-sdk/slh-dsa-sha2-128s";
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "512kb" }));
 
 const PORT = 3000;
 

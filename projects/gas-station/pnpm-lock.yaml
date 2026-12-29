@@ -27,8 +27,8 @@ importers:
         version: 5.3.0
     devDependencies:
       '@aptos-labs/ts-sdk':
-        specifier: ^8.0.2
-        version: 8.0.2(@aptos-labs/aptos-cli@3.0.1)
+        specifier: ^8.1.0
+        version: 8.1.0(@aptos-labs/aptos-cli@3.0.1)
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -55,8 +55,8 @@ packages:
     resolution: {integrity: sha512-QNr8OV3b6oZB+5LSh86wee9RbK+FAYCKh0wvu3epSf5JJnHezszpnAgtr3DJGBG6t00MJHaiu6VUbmujrl97iQ==}
     engines: {node: '>=22.0.0'}
 
-  '@aptos-labs/ts-sdk@8.0.2':
-    resolution: {integrity: sha512-4v3Sd1OZ4gtgJkW3TwYIy/HylBxkOiuu8wR0Z5btjgIAOPy5gWkuQ3SQDa86fmkLWr7vzeRvfze2JOXPZvFp2A==}
+  '@aptos-labs/ts-sdk@8.1.0':
+    resolution: {integrity: sha512-1zXKHtY5L67SwfL8bi13kDNpk+9w6pV+QlLJwais0WeKYqw5wmhy1VFZhXZ17OgPyBwD1MemK3LuaxaXUJ+0qw==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       '@aptos-labs/aptos-cli': ^3.0.0
@@ -854,7 +854,7 @@ snapshots:
     dependencies:
       got: 15.1.0
 
-  '@aptos-labs/ts-sdk@8.0.2(@aptos-labs/aptos-cli@3.0.1)':
+  '@aptos-labs/ts-sdk@8.1.0(@aptos-labs/aptos-cli@3.0.1)':
     dependencies:
       '@aptos-labs/aptos-client': 4.1.0
       '@noble/ciphers': 2.4.0
