@@ -12,7 +12,7 @@ For changes to the main Aptos TypeScript SDK (`@aptos-labs/ts-sdk`), see its [CH
 
 ## Fixed
 
-- Override transitive `node-forge` (pulled in via Expo / `@aptos-labs/confidential-asset-bindings`) to `^1.6.0` to resolve GHSA-9qhm-wq3j-j774, GHSA-q5xr-2c22-5qfr, GHSA-v27q-xm59-5w47, GHSA-j9p8-jr9h-jf4f, GHSA-4f24-j528-49r3, GHSA-8vcw-c7rf-mfwq, and GHSA-cr65-7wx4-q5vw.
+- Override transitive `node-forge` (pulled in via Expo / `@aptos-labs/confidential-asset-bindings`) to `1.5.0` to resolve GHSA-9qhm-wq3j-j774, GHSA-q5xr-2c22-5qfr, GHSA-v27q-xm59-5w47, GHSA-j9p8-jr9h-jf4f, GHSA-4f24-j528-49r3, GHSA-8vcw-c7rf-mfwq, and GHSA-cr65-7wx4-q5vw.
 
 # 2.4.0 (2026-12-04)
 
