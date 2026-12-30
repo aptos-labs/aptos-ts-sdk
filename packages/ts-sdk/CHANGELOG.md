@@ -4,6 +4,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 # Unreleased
 
+## Fixed
+
+- Encode Move enum arguments from the ABI's ordered `variants` and per-variant `fields` metadata, including heterogeneous and generic payloads; reject missing enum metadata and malformed payload shapes instead of guessing from legacy `fields` entries.
+
 ## Added
 
 - Add FIPS 204 ML-DSA-44 TypeScript examples (`ml_dsa_44_account`, `ml_dsa_44_transactions`, `ml_dsa_44_multisig`, `ml_dsa_44_multikey_size_limit`, `rotate_ml_dsa_44_key`, `rotate_ml_dsa_44_multikey`) demonstrating `@aptos-labs/ts-sdk/ml-dsa-44` SingleKey, MultiKey, AIP-80 encoding, SLIP-0010 HD derivation, hedged signing, simulation, key rotation, and on-chain multisig workflows.

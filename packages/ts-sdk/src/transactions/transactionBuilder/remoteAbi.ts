@@ -158,6 +158,11 @@ function extractReferencedStructModules(module: MoveModule): Set<string> {
     for (const field of struct.fields) {
       parseTypeForStructs(field.type);
     }
+    for (const variant of struct.variants ?? []) {
+      for (const field of variant.fields) {
+        parseTypeForStructs(field.type);
+      }
+    }
   }
 
   // Extract from function parameters and return types
@@ -1225,9 +1230,8 @@ async function parseArgAsync(
         throw new Error(
           `AptosConfig required for struct/enum argument at position ${position}. ` +
             `Type: '${param.toString()}'. ` +
-            `Either provide aptosConfig, or pre-encode the argument as a ` +
-            `MoveStructArgument / MoveEnumArgument (preferred) or as FixedBytes ` +
-            `containing the BCS-encoded value.`,
+            `Provide AptosConfig for ABI-aware conversion, or pre-encode the value as a ` +
+            `MoveStructArgument / MoveEnumArgument.`,
         );
       }
 
@@ -1253,18 +1257,11 @@ async function parseArgAsync(
         // Check the ABI to determine if this is an enum or struct
         const structDef = abiBundle.module.structs.find((s) => s.name === param.value.name.identifier);
 
-        let isEnumType: boolean;
-        if (structDef !== undefined) {
-          // Trust the ABI when available
-          isEnumType = structDef.is_enum;
-        } else {
-          // Fallback heuristic when ABI is not available:
-          // Enums typically have format: { "VariantName": {...} } with a single key
-          const keys = Object.keys(arg as Record<string, any>);
-          isEnumType = keys.length === 1 && typeof (arg as Record<string, any>)[keys[0]] === "object";
+        if (structDef === undefined) {
+          throw new Error(`Struct or enum ${param.value.name.identifier} is not present in the fetched module ABI`);
         }
 
-        if (isEnumType) {
+        if (structDef.is_enum) {
           // Encode as enum
           return await parser.encodeEnumArgument(param, arg);
         }

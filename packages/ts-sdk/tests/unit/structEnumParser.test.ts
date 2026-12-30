@@ -195,9 +195,10 @@ describe("StructEnumArgumentParser", () => {
               is_event: false,
               abilities: ["copy", "drop"],
               generic_type_params: [],
-              fields: [
-                { name: "VariantA", type: "u64" },
-                { name: "VariantB", type: "u64" },
+              fields: [],
+              variants: [
+                { name: "VariantA", fields: [{ name: "value", type: "u64" }] },
+                { name: "VariantB", fields: [] },
               ],
             },
           ],
@@ -231,9 +232,10 @@ describe("StructEnumArgumentParser", () => {
               is_event: false,
               abilities: ["copy", "drop"],
               generic_type_params: [],
-              fields: [
-                { name: "VariantA", type: "u64" },
-                { name: "VariantB", type: "u64" },
+              fields: [],
+              variants: [
+                { name: "VariantA", fields: [{ name: "value", type: "u64" }] },
+                { name: "VariantB", fields: [] },
               ],
             },
           ],
@@ -294,9 +296,10 @@ describe("StructEnumArgumentParser", () => {
               is_event: false,
               abilities: ["copy", "drop"],
               generic_type_params: [],
-              fields: [
-                { name: "VariantA", type: "u64" },
-                { name: "VariantB", type: "u64" },
+              fields: [],
+              variants: [
+                { name: "VariantA", fields: [{ name: "value", type: "u64" }] },
+                { name: "VariantB", fields: [] },
               ],
             },
           ],
@@ -876,9 +879,10 @@ describe("StructEnumArgumentParser", () => {
                 is_event: false,
                 abilities: ["copy", "drop"],
                 generic_type_params: [],
-                fields: [
-                  { name: "VariantA", type: "u64" },
-                  { name: "VariantB", type: "u64" },
+                fields: [],
+                variants: [
+                  { name: "VariantA", fields: [{ name: "value", type: "u64" }] },
+                  { name: "VariantB", fields: [] },
                 ],
               },
             ],
@@ -921,9 +925,10 @@ describe("StructEnumArgumentParser", () => {
                 is_event: false,
                 abilities: ["copy", "drop"],
                 generic_type_params: [],
-                fields: [
-                  { name: "VariantA", type: "u64" },
-                  { name: "VariantB", type: "u64" },
+                fields: [],
+                variants: [
+                  { name: "VariantA", fields: [{ name: "value", type: "u64" }] },
+                  { name: "VariantB", fields: [] },
                 ],
               },
             ],
@@ -970,7 +975,8 @@ describe("StructEnumArgumentParser", () => {
                 is_event: false,
                 abilities: ["copy", "drop"],
                 generic_type_params: [],
-                fields: [{ name: "Variant", type: "u64" }],
+                fields: [],
+                variants: [{ name: "Variant", fields: [{ name: "value", type: "u64" }] }],
               },
             ],
           },
@@ -1009,7 +1015,17 @@ describe("StructEnumArgumentParser", () => {
                 is_event: false,
                 abilities: ["copy", "drop"],
                 generic_type_params: [],
-                fields: [{ name: "MultiField", type: "u64" }],
+                fields: [],
+                variants: [
+                  {
+                    name: "MultiField",
+                    fields: [
+                      { name: "first", type: "u64" },
+                      { name: "second", type: "u64" },
+                      { name: "third", type: "u64" },
+                    ],
+                  },
+                ],
               },
             ],
           },
@@ -1019,10 +1035,10 @@ describe("StructEnumArgumentParser", () => {
         const structTag = parseTypeTag("0x1::test::MyEnum") as TypeTagStruct;
 
         // Invalid: non-sequential keys
-        const invalidValue = { MultiField: { "0": "1", "2": "3" } }; // Missing "1"
+        const invalidValue = { MultiField: { "0": "1", "2": "3", "3": "4" } }; // Missing index 1
 
         await expect(parser.encodeEnumArgument(structTag, invalidValue)).rejects.toThrow(
-          'Expected key "1" at position 1',
+          "numeric fields must be contiguous from",
         );
       });
 
@@ -1042,7 +1058,17 @@ describe("StructEnumArgumentParser", () => {
                 is_event: false,
                 abilities: ["copy", "drop"],
                 generic_type_params: [],
-                fields: [{ name: "MultiField", type: "u64" }],
+                fields: [],
+                variants: [
+                  {
+                    name: "MultiField",
+                    fields: [
+                      { name: "first", type: "u64" },
+                      { name: "second", type: "u64" },
+                      { name: "third", type: "u64" },
+                    ],
+                  },
+                ],
               },
             ],
           },

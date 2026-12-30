@@ -73,14 +73,13 @@ function buildParser(): StructEnumArgumentParser {
         s("VecHolder", [{ name: "v", type: "vector<u64>" }]),
         s("OptHolder", [{ name: "o", type: "0x1::option::Option<u64>" }]),
         s("BareOptHolder", [{ name: "o", type: "0x1::option::Option" }]),
-        s(
-          "Color",
-          [
-            { name: "Red", type: "u8" },
-            { name: "Green", type: "u8" },
+        s("Color", [], {
+          is_enum: true,
+          variants: [
+            { name: "Red", fields: [{ name: "value", type: "u8" }] },
+            { name: "Green", fields: [] },
           ],
-          { is_enum: true },
-        ),
+        }),
         s("ColorHolder", [{ name: "c", type: "0x5::shapes::Color" }]),
         s("WrappedString", [{ name: "inner", type: "0x1::string::String" }]),
         s("U8Field", [{ name: "n", type: "u8" }]),

@@ -4,8 +4,8 @@
 /**
  * Parser for public copy structs and enums as transaction arguments.
  *
- * This module enables the TypeScript SDK to accept public copy structs and enums
- * as transaction arguments in JSON format, automatically encoding them to BCS.
+ * This parser encodes public copy struct and enum values using the corresponding
+ * module ABI metadata. It is used by the async transaction argument conversion path.
  *
  * Key features:
  * - Queries on-chain metadata for struct/enum definitions
@@ -153,8 +153,8 @@ export class MoveEnumArgument extends Serializable implements EntryFunctionArgum
 /**
  * Parser for struct and enum transaction arguments.
  *
- * This class enables passing public copy structs and enums as transaction arguments
- * by automatically fetching module ABIs and encoding values to BCS format.
+ * This class encodes public copy structs and enums using module ABI metadata. Callers
+ * must use the ABI-aware async argument conversion path or preload the relevant modules.
  *
  * @example
  * ```typescript
@@ -170,6 +170,7 @@ export class MoveEnumArgument extends Serializable implements EntryFunctionArgum
  * // Example 2: Encode an enum variant
  * const parser = new StructEnumArgumentParser(config);
  * const enumTag = parseTypeTag("0x1::test::Color") as TypeTagStruct;
+ * // The module must already be present in the parser cache (or be available to fetch).
  * const value = { Red: {} }; // No fields
  * const encoded = await parser.encodeEnumArgument(enumTag, value);
  * ```
@@ -177,13 +178,17 @@ export class MoveEnumArgument extends Serializable implements EntryFunctionArgum
  * @example
  * ```typescript
  * // Example 3: Use in transaction builder
+ * const parser = new StructEnumArgumentParser(config);
+ * const lineTag = parseTypeTag("0x1::test::Line") as TypeTagStruct;
+ * const line = await parser.encodeStructArgument(lineTag, {
+ *   start: { x: "0", y: "0" },
+ *   end: { x: "10", y: "10" },
+ * });
  * const txn = await aptos.transaction.build.simple({
  *   sender: alice.accountAddress,
  *   data: {
  *     function: "0x1::test::draw_line",
- *     functionArguments: [
- *       { start: { x: "0", y: "0" }, end: { x: "10", y: "10" } }, // Line struct
- *     ],
+ *     functionArguments: [line], // Pre-encoded MoveStructArgument
  *   },
  * });
  * ```
@@ -409,16 +414,20 @@ export class StructEnumArgumentParser {
     }
 
     // Enum format: { "VariantName": { "field1": value1, ... } }
-    const variantNames = Object.keys(value);
+    const isOption = this.isOptionType(structTag);
+    const variantNames = isOption ? Object.keys(value) : Reflect.ownKeys(value);
     if (variantNames.length !== 1) {
       throw new Error(`Enum value must have exactly one variant, got ${variantNames.length}`);
     }
 
     const variantName = variantNames[0];
+    if (typeof variantName !== "string") {
+      throw new Error("Enum variant name must be a string");
+    }
     const variantFields = value[variantName];
 
     // Special handling for Option<T> - uses vector encoding for backward compatibility
-    if (this.isOptionType(structTag)) {
+    if (isOption) {
       return this.encodeOptionArgument(structTag, variantName, variantFields, depth);
     }
 
@@ -446,80 +455,114 @@ export class StructEnumArgumentParser {
       );
     }
 
-    // For enums, fields array represents variants
-    // Find variant index by name
-    const variantIndex = enumDef.fields.findIndex((f) => f.name === variantName);
+    if (enumDef.is_native) {
+      throw new Error(`Enum ${structTag.value.name.identifier} is native and cannot be used as an argument`);
+    }
 
+    if (enumDef.variants === undefined || enumDef.variants.length === 0) {
+      throw new Error(
+        `Enum ${structTag.value.name.identifier} has no variant metadata in its ABI. ` +
+          `Cannot safely encode enum arguments without the ordered variants and their fields.`,
+      );
+    }
+
+    if (structTag.value.typeArgs.length !== enumDef.generic_type_params.length) {
+      throw new Error(
+        `Enum ${structTag.value.name.identifier} expects ${enumDef.generic_type_params.length} type argument(s), ` +
+          `got ${structTag.value.typeArgs.length}`,
+      );
+    }
+
+    // Variant declaration order defines the BCS ULEB128 tag.
+    const variantIndex = enumDef.variants.findIndex((variant) => variant.name === variantName);
     if (variantIndex === -1) {
-      const availableVariants = enumDef.fields.map((f) => f.name).join(", ");
+      const availableVariants = enumDef.variants.map((variant) => variant.name).join(", ");
       throw new Error(
         `Variant '${variantName}' not found in enum ${structTag.value.name.identifier}. Available variants: ${availableVariants}`,
       );
     }
 
     const serializer = new Serializer();
-
-    // Encode variant index as ULEB128
     serializer.serializeU32AsUleb128(variantIndex);
 
-    // Note: For enum variants with fields, the field information is in the variant's type string
-    // E.g., for "Some" variant of Option<T>, the type might be "T"
-    // However, the REST API may not provide complete field metadata for enum variants
-    // We need to handle the variantFields based on the type string
+    const fields = enumDef.variants[variantIndex].fields;
+    if (fields.length === 0) {
+      if (
+        typeof variantFields !== "object" ||
+        variantFields === null ||
+        Array.isArray(variantFields) ||
+        Reflect.ownKeys(variantFields).length !== 0
+      ) {
+        throw new Error(`Enum variant '${variantName}' has no fields and must be provided as an empty object`);
+      }
+      return new MoveEnumArgument(serializer.toUint8Array());
+    }
 
-    const variantDef = enumDef.fields[variantIndex];
-    // Substitute generic type parameters for the variant payload type so that
-    // generic enums (e.g. `Some(T0)`) are encoded against the instantiated type.
-    const variantType = this.substituteTypeParams(this.parseTypeString(variantDef.type), structTag);
-
-    // If variant has fields, encode them
+    let fieldValues: unknown[];
     if (typeof variantFields === "object" && variantFields !== null && !Array.isArray(variantFields)) {
-      // Variant has fields as an object
-      const fieldKeys = Object.keys(variantFields);
-
-      // Sort keys to ensure correct field order
-      // Enum variants with multiple fields should use numbered keys: {"0": val1, "1": val2, ...}
-      const sortedKeys = fieldKeys.sort((a, b) => {
-        const numA = parseInt(a, 10);
-        const numB = parseInt(b, 10);
-
-        // If keys are not numeric, maintain object key order (which may be wrong)
-        if (Number.isNaN(numA) || Number.isNaN(numB)) {
-          return 0;
+      const ownKeys = Reflect.ownKeys(variantFields);
+      if (ownKeys.some((key) => typeof key !== "string")) {
+        throw new Error(`Enum variant '${variantName}' fields must use string keys`);
+      }
+      const keys = ownKeys as string[];
+      const expectedNames = fields.map((field) => field.name);
+      const named = keys.length > 0 && keys.every((key) => expectedNames.includes(key));
+      const positional = keys.length > 0 && keys.every((key) => /^(0|[1-9]\d*)$/.test(key));
+      if (keys.length === 0) {
+        throw new Error(`Enum variant '${variantName}' expects ${fields.length} field(s), got 0`);
+      }
+      if (!named && !positional) {
+        const hasNamedKey = keys.some((key) => expectedNames.includes(key));
+        const hasNumericKey = keys.some((key) => /^(0|[1-9]\d*)$/.test(key));
+        if (hasNamedKey && hasNumericKey) {
+          throw new Error(`Enum variant '${variantName}' fields cannot mix named and numeric keys`);
         }
-
-        return numA - numB;
-      });
-
-      // Validate that multi-field variants use sequential numeric keys
-      if (sortedKeys.length > 1) {
-        for (let i = 0; i < sortedKeys.length; i++) {
-          const expectedKey = i.toString();
-          if (sortedKeys[i] !== expectedKey) {
-            throw new Error(
-              `Enum variant with multiple fields must use sequential numeric keys starting from "0". ` +
-                `Expected key "${expectedKey}" at position ${i}, got "${sortedKeys[i]}". ` +
-                `Use format: { ${variantName}: { "0": value1, "1": value2, ... } }`,
-            );
+        if (hasNamedKey) {
+          const unexpected = keys.find((key) => !expectedNames.includes(key));
+          if (unexpected !== undefined) {
+            throw new Error(`Unknown field '${unexpected}' for enum variant '${variantName}'`);
+          }
+          throw new Error(`Enum variant '${variantName}' expects ${fields.length} field(s), got ${keys.length}`);
+        }
+        throw new Error(
+          `Enum variant '${variantName}' fields must use either ABI field names or contiguous numeric keys`,
+        );
+      }
+      if (named && positional) {
+        throw new Error(`Enum variant '${variantName}' fields cannot mix named and numeric keys`);
+      }
+      if (named && keys.length !== fields.length) {
+        throw new Error(`Enum variant '${variantName}' expects ${fields.length} field(s), got ${keys.length}`);
+      }
+      if (named) {
+        const missing = expectedNames.find((name) => !Object.hasOwn(variantFields, name));
+        if (missing !== undefined) throw new Error(`Missing field '${missing}' for enum variant '${variantName}'`);
+        fieldValues = fields.map((field) => (variantFields as Record<string, unknown>)[field.name]);
+      } else {
+        if (keys.length !== fields.length) {
+          throw new Error(`Enum variant '${variantName}' expects ${fields.length} field(s), got ${keys.length}`);
+        }
+        for (let i = 0; i < fields.length; i += 1) {
+          if (!Object.hasOwn(variantFields, i.toString())) {
+            throw new Error(`Enum variant '${variantName}' numeric fields must be contiguous from "0"`);
           }
         }
-
-        // Note: The REST API doesn't provide individual field type information for enum variants.
-        // For multi-field variants, we use the variant's type for all fields (limitation).
-        // This may not work for variants with fields of different types.
-        // TODO: Use bytecode parsing to get exact field types when available
+        fieldValues = fields.map((_, index) => (variantFields as Record<string, unknown>)[index.toString()]);
       }
+    } else if (fields.length === 1 && variantFields !== undefined && variantFields !== null) {
+      // Preserve the established shorthand for a single payload, including vector arrays.
+      fieldValues = [variantFields];
+    } else {
+      throw new Error(`Enum variant '${variantName}' expects ${fields.length} field(s) as an object`);
+    }
 
-      // Encode each field in order
-      for (const key of sortedKeys) {
-        const fieldValue = variantFields[key];
-        // Use the variant's type as the field type (simplified approach)
-        const encoded = await this.encodeValueByType(variantType, fieldValue, depth + 1);
-        serializer.serializeFixedBytes(encoded);
+    for (const [index, field] of fields.entries()) {
+      const fieldValue = fieldValues[index];
+      if (fieldValue === undefined) {
+        throw new Error(`Field '${field.name}' for enum variant '${variantName}' cannot be undefined`);
       }
-    } else if (variantFields !== undefined && variantFields !== null) {
-      // Single value variant (not an object)
-      const encoded = await this.encodeValueByType(variantType, variantFields, depth + 1);
+      const fieldType = this.substituteTypeParams(this.parseTypeString(field.type), structTag);
+      const encoded = await this.encodeValueByType(fieldType, fieldValue, depth + 1);
       serializer.serializeFixedBytes(encoded);
     }
 
@@ -783,26 +826,25 @@ export class StructEnumArgumentParser {
       throw new Error(`Invalid Option format. Expected array [] or [value], or enum {"None": {}} or {"Some": {...}}`);
     }
 
-    // Check if this is an enum (single key = variant name)
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-      const keys = Object.keys(value);
-      if (keys.length === 1) {
-        // Might be an enum variant
-        // Try to fetch the struct and check is_enum flag
-        try {
-          const module = await this.fetchModule(structTag.value.address, structTag.value.moduleName.identifier);
-          if (module.abi) {
-            const structDef = module.abi.structs.find((s) => s.name === structTag.value.name.identifier);
-            if (structDef?.is_enum) {
-              const result = await this.encodeEnumArgument(structTag, value, depth);
-              return result.bcsToBytes();
-            }
-          }
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (_e) {
-          // If we can't determine, treat as struct
-        }
-      }
+    // Dispatch from the ABI rather than inferring a type from the value shape.
+    const module = await this.fetchModule(structTag.value.address, structTag.value.moduleName.identifier);
+    if (!module.abi) {
+      throw new Error(
+        `Module ${structTag.value.address}${MODULE_SEPARATOR}${structTag.value.moduleName.identifier} has no ABI`,
+      );
+    }
+    const structDef = module.abi.structs.find((definition) => definition.name === structTag.value.name.identifier);
+    if (!structDef) {
+      throw new Error(
+        `Struct ${structTag.value.name.identifier} not found in module ${structTag.value.address}${MODULE_SEPARATOR}${structTag.value.moduleName.identifier}`,
+      );
+    }
+    if (structDef.is_enum) {
+      const result = await this.encodeEnumArgument(structTag, value, depth);
+      return result.bcsToBytes();
+    }
+    if (structDef.is_native) {
+      throw new Error(`Struct ${structTag.value.name.identifier} is a native struct and cannot be used as an argument`);
     }
 
     // Regular struct

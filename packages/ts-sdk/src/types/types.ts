@@ -1667,6 +1667,12 @@ export type MoveStructField = {
   type: string;
 };
 
+/** A variant in a Move enum, including its ordered payload fields. */
+export type MoveStructVariant = {
+  name: string;
+  fields: Array<MoveStructField>;
+};
+
 /**
  * A Move module
  */
@@ -1719,6 +1725,8 @@ export type MoveStruct = {
    * Fields associated with the struct
    */
   fields: Array<MoveStructField>;
+  /** Ordered variants for an enum. Older node responses may omit this field. */
+  variants?: Array<MoveStructVariant>;
 };
 
 /**
