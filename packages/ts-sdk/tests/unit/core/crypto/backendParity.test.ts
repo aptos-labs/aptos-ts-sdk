@@ -84,6 +84,7 @@ function strictFallback(): CryptoProvider {
     sha512: () => forbidden("sha512"),
     hmacSha512: () => forbidden("hmacSha512"),
     hkdfSha256: () => forbidden("hkdfSha256"),
+    hkdfSha512: () => forbidden("hkdfSha512"),
     pbkdf2Sha512: () => forbidden("pbkdf2Sha512"),
     // The AES-GCM capability probe compares against the fallback once.
     aes128GcmEncrypt: (key, nonce, plaintext) => noble.aes128GcmEncrypt(key, nonce, plaintext),
@@ -199,6 +200,23 @@ describe("hashes, MACs, KDFs, and AES-GCM: native vs noble byte-for-byte", () =>
     }
   });
 
+  it("HKDF-SHA512 across salt, info, and output lengths", () => {
+    for (const saltLen of [0, 16, 26, 64, 200]) {
+      for (const infoLen of [0, 10, 54, 255]) {
+        for (const outLen of [1, 32, 48, 64, 65, 128, 255]) {
+          const ikm = rand(32);
+          const salt = rand(saltLen);
+          const info = rand(infoLen);
+          expectSameBytes(
+            `hkdf-sha512 s${saltLen} i${infoLen} o${outLen}`,
+            native.hkdfSha512(ikm, salt, info, outLen),
+            noble.hkdfSha512(ikm, salt, info, outLen),
+          );
+        }
+      }
+    }
+  });
+
   it("PBKDF2-SHA512 (BIP-39 seed derivation) including NFKD-normalized Unicode", () => {
     const passwords = [
       "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
@@ -279,6 +297,11 @@ describe("hashes, MACs, KDFs, and AES-GCM: native vs noble byte-for-byte", () =>
       "partial hkdfSha256",
       provider.hkdfSha256(key, salt, info, 32),
       noble.hkdfSha256(key, salt, info, 32),
+    );
+    expectSameBytes(
+      "partial hkdfSha512",
+      provider.hkdfSha512(key, salt, info, 48),
+      noble.hkdfSha512(key, salt, info, 48),
     );
     expectSameBytes(
       "partial pbkdf2Sha512",

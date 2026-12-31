@@ -30,23 +30,25 @@ const nextPqSigner = Account.fromPrivateKey({ privateKey: SlhDsaSha2128sPrivateK
 const ed25519Signer = Account.generate({ scheme: SigningSchemeInput.Ed25519, legacy: false });
 const secp256k1Signer = Account.generate({ scheme: SigningSchemeInput.Secp256k1Ecdsa });
 
+// The classical key comes first and the SLH-DSA key second, the canonical order of hybrid accounts
+// (`createHybridMultiKey` in `@aptos-labs/ts-sdk/slh-dsa-sha2-128s`). The order changes the auth key.
 const initialAccount = MultiKeyAccount.fromPublicKeysAndSigners({
-  publicKeys: [firstPqSigner.publicKey, ed25519Signer.publicKey],
+  publicKeys: [ed25519Signer.publicKey, firstPqSigner.publicKey],
   signaturesRequired: 2,
-  signers: [firstPqSigner, ed25519Signer],
+  signers: [ed25519Signer, firstPqSigner],
 });
 const address = initialAccount.accountAddress;
 const afterPqRotation = MultiKeyAccount.fromPublicKeysAndSigners({
   address,
-  publicKeys: [nextPqSigner.publicKey, ed25519Signer.publicKey],
+  publicKeys: [ed25519Signer.publicKey, nextPqSigner.publicKey],
   signaturesRequired: 2,
-  signers: [nextPqSigner, ed25519Signer],
+  signers: [ed25519Signer, nextPqSigner],
 });
 const afterClassicalRotation = MultiKeyAccount.fromPublicKeysAndSigners({
   address,
-  publicKeys: [nextPqSigner.publicKey, secp256k1Signer.publicKey],
+  publicKeys: [secp256k1Signer.publicKey, nextPqSigner.publicKey],
   signaturesRequired: 2,
-  signers: [nextPqSigner, secp256k1Signer],
+  signers: [secp256k1Signer, nextPqSigner],
 });
 
 const recipient = Account.generate().accountAddress;
@@ -97,7 +99,7 @@ console.log(`Funding: https://explorer.aptoslabs.com/txn/${funding.hash}?network
 
 await checkAuthKey(initialAccount);
 await submit(
-  "Transfer with initial SLH-DSA and Ed25519 keys",
+  "Transfer with initial Ed25519 and SLH-DSA keys",
   initialAccount,
   await aptos.transaction.build.simple({ sender: address, data: transfer }),
 );

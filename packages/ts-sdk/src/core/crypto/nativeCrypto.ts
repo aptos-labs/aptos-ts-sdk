@@ -214,6 +214,7 @@ export interface CryptoProvider {
   sha512(data: Uint8Array): Uint8Array;
   hmacSha512(key: Uint8Array, data: Uint8Array): Uint8Array;
   hkdfSha256(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, length: number): Uint8Array;
+  hkdfSha512(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, length: number): Uint8Array;
   pbkdf2Sha512(password: string, salt: string, iterations: number, keyLength: number): Uint8Array;
   aes128GcmEncrypt(key: Uint8Array, nonce: Uint8Array, plaintext: Uint8Array): Uint8Array;
   randomBytes(length: number): Uint8Array;
@@ -335,6 +336,7 @@ export function createNobleCrypto(): CryptoProvider {
     sha512: (data) => sha512(data),
     hmacSha512: (key, data) => hmac.create(sha512, key).update(data).digest(),
     hkdfSha256: (ikm, salt, info, length) => hkdf(sha256, ikm, salt, info, length),
+    hkdfSha512: (ikm, salt, info, length) => hkdf(sha512, ikm, salt, info, length),
     pbkdf2Sha512: (password, salt, iterations, keyLength) =>
       pbkdf2(sha512, TEXT_ENCODER.encode(password), TEXT_ENCODER.encode(salt), { c: iterations, dkLen: keyLength }),
     aes128GcmEncrypt: (key, nonce, plaintext) => gcm(key, nonce).encrypt(plaintext),
@@ -398,11 +400,11 @@ function probeHmacSha512(nc: NodeCryptoLike): boolean {
   }
 }
 
-function probeHkdfSha256(nc: NodeCryptoLike): boolean {
+function probeHkdf(nc: NodeCryptoLike, digest: "sha256" | "sha512"): boolean {
   try {
     return (
       typeof nc.hkdfSync === "function" &&
-      nc.hkdfSync("sha256", new Uint8Array(1), new Uint8Array(0), new Uint8Array(0), 32).byteLength === 32
+      nc.hkdfSync(digest, new Uint8Array(1), new Uint8Array(0), new Uint8Array(0), 32).byteLength === 32
     );
   } catch {
     return false;
@@ -535,7 +537,8 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
   let sha256Supported: boolean | undefined;
   let sha512Supported: boolean | undefined;
   let hmacSha512Supported: boolean | undefined;
-  let hkdfSupported: boolean | undefined;
+  let hkdfSha256Supported: boolean | undefined;
+  let hkdfSha512Supported: boolean | undefined;
   let pbkdf2Supported: boolean | undefined;
   let aes128GcmSupported: boolean | undefined;
   let randomBytesSupported: boolean | undefined;
@@ -645,9 +648,14 @@ export function createNodeCrypto(nc: NodeCryptoLike, fallback: CryptoProvider): 
       return toPlainUint8Array(nc.createHmac("sha512", key).update(data).digest());
     },
     hkdfSha256(ikm, salt, info, length) {
-      hkdfSupported ??= probeHkdfSha256(nc);
-      if (!hkdfSupported || !nc.hkdfSync) return fallback.hkdfSha256(ikm, salt, info, length);
+      hkdfSha256Supported ??= probeHkdf(nc, "sha256");
+      if (!hkdfSha256Supported || !nc.hkdfSync) return fallback.hkdfSha256(ikm, salt, info, length);
       return toPlainUint8Array(nc.hkdfSync("sha256", ikm, salt, info, length));
+    },
+    hkdfSha512(ikm, salt, info, length) {
+      hkdfSha512Supported ??= probeHkdf(nc, "sha512");
+      if (!hkdfSha512Supported || !nc.hkdfSync) return fallback.hkdfSha512(ikm, salt, info, length);
+      return toPlainUint8Array(nc.hkdfSync("sha512", ikm, salt, info, length));
     },
     pbkdf2Sha512(password, salt, iterations, keyLength) {
       pbkdf2Supported ??= probePbkdf2Sha512(nc);

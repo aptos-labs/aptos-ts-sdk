@@ -10,3 +10,5 @@
  * @packageDocumentation
  */
 export * from "./core/crypto/slhDsaSha2128s.js";
+export * from "./core/crypto/hybridSlhDsaSha2128s.js";
+export * from "./account/hybridAccount.js";

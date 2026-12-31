@@ -6,10 +6,12 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 ## Added
 
+- Add hybrid accounts to `@aptos-labs/ts-sdk/slh-dsa-sha2-128s`: a 2-of-2 MultiKey of an Ed25519 key and an SLH-DSA-SHA2-128s key derived from it, so that the Ed25519 private key (or the recovery phrase it comes from) is the account's only secret. `deriveHybridSlhDsaPrivateKey` derives the 48-byte SLH-DSA-SHA2-128s private key as HKDF-SHA512 of the 32-byte Ed25519 private key, with salt `aptos-slh-dsa-sha2-128s-v1` and info `SLH-DSA-SHA2-128s private key from Ed25519 private key` (derivation scheme `HYBRID_DERIVATION_SCHEME`, `ed25519-hkdf-sha512-v1`, as the Aptos CLI and Petra record it). `createHybridMultiKey` builds the canonical MultiKey, Ed25519 then SLH-DSA-SHA2-128s with both signatures required, and `isHybridMultiKey` checks a MultiKey's bytes against it. `deriveHybridAccount` returns a `MultiKeyAccount` that signs with both keys, at the MultiKey's address or at the address of an account rotated to it. Six known-answer vectors, from recovery phrases and raw Ed25519 keys through the address, are in `tests/unit/fixtures/hybrid_slh_dsa_sha2_128s_vectors.json`; they were computed without the SDK (Python's standard library and OpenSSL). HKDF-SHA512 uses native `node:crypto` where available, with an `@noble/hashes` fallback.
 - Add FIPS 204 ML-DSA-44 TypeScript examples (`ml_dsa_44_account`, `ml_dsa_44_transactions`, `ml_dsa_44_multisig`, `ml_dsa_44_multikey_size_limit`, `rotate_ml_dsa_44_key`, `rotate_ml_dsa_44_multikey`) demonstrating `@aptos-labs/ts-sdk/ml-dsa-44` SingleKey, MultiKey, AIP-80 encoding, SLIP-0010 HD derivation, hedged signing, simulation, key rotation, and on-chain multisig workflows.
 
 ## Changed
 
+- The `rotate_post_quantum_multikey` example now puts the classical key before the SLH-DSA-SHA2-128s key in each MultiKey, the canonical order of hybrid accounts.
 - Update `projects/gas-station` to `@aptos-labs/ts-sdk@^8.1.0` and register `@aptos-labs/ts-sdk/ml-dsa-44` and `@aptos-labs/ts-sdk/slh-dsa-sha2-128s` so the demo sponsor server deserializes post-quantum authenticators.
 
 # 8.1.0 (2026-12-25)
