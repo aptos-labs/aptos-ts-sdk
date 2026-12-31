@@ -12,11 +12,13 @@ import {
   Hex,
   MultiKey,
   Secp256k1PrivateKey,
+  SigningScheme,
 } from "../../src/index.js";
 import {
   createHybridMultiKey,
   deriveHybridAccount,
   deriveHybridSlhDsaPrivateKey,
+  getHybridAccountCandidates,
   HYBRID_DERIVATION_SCHEME,
   isHybridMultiKey,
   SlhDsaSha2128sPublicKey,
@@ -188,4 +190,42 @@ describe("deriveHybridAccount", () => {
     },
     longTestTimeout,
   );
+});
+
+describe("getHybridAccountCandidates", () => {
+  it.each(fixture.vectors)(
+    "lists A_H, A_L and A_S with the auth key each holds as a hybrid: $description",
+    (vector) => {
+      const candidates = getHybridAccountCandidates(createHybridMultiKey(publicKeysOf(vector)));
+
+      expect(
+        candidates.map(({ address, authenticationKey, ...origin }) => ({
+          ...origin,
+          address: address.toStringLong(),
+          authenticationKey: hex(authenticationKey.toUint8Array()),
+        })),
+      ).toEqual([
+        { origin: "created", address: vector.address, authenticationKey: vector.auth_key_hex },
+        {
+          origin: "rotated",
+          previousScheme: SigningScheme.Ed25519,
+          address: vector.legacy_ed25519_address,
+          authenticationKey: vector.auth_key_hex,
+        },
+        {
+          origin: "rotated",
+          previousScheme: SigningScheme.SingleKey,
+          address: vector.single_key_ed25519_address,
+          authenticationKey: vector.auth_key_hex,
+        },
+      ]);
+    },
+  );
+
+  it("refuses a MultiKey that is not a hybrid's", () => {
+    const { ed25519PublicKey, slhDsaPublicKey } = publicKeysOf(fixture.vectors[0]);
+    const otherOrder = new MultiKey({ publicKeys: [slhDsaPublicKey, ed25519PublicKey], signaturesRequired: 2 });
+
+    expect(() => getHybridAccountCandidates(otherOrder)).toThrow("not a hybrid");
+  });
 });

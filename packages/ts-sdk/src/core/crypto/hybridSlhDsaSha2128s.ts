@@ -9,10 +9,13 @@
  * [Read about the derivation](https://alinush.github.io/post-quantum-aptos#derive-slh-dsa-from-ed25519)
  */
 
-import { AnyPublicKeyVariant } from "../../types/index.js";
+import { AnyPublicKeyVariant, SigningScheme } from "../../types/index.js";
+import { AccountAddress } from "../accountAddress.js";
+import { AuthenticationKey } from "../authenticationKey.js";
 import { Ed25519PrivateKey, Ed25519PublicKey } from "./ed25519.js";
 import { MultiKey } from "./multiKey.js";
 import { nativeCrypto } from "./nativeCrypto.js";
+import { AnyPublicKey } from "./singleKey.js";
 import { SlhDsaSha2128sPrivateKey, SlhDsaSha2128sPublicKey } from "./slhDsaSha2128s.js";
 
 /**
@@ -107,4 +110,62 @@ export function isHybridMultiKey(multiKey: MultiKey): boolean {
     bcs.length === HYBRID_MULTI_KEY_BCS_LENGTH &&
     HYBRID_MULTI_KEY_BCS_LAYOUT.every(([offset, byte]) => bcs[offset] === byte)
   );
+}
+
+/**
+ * An address where the hybrid account of an Ed25519 key may live, and the auth key that the account
+ * holds there once it is that hybrid: the hybrid MultiKey's auth key.
+ *
+ * - `created`: the MultiKey's own address. An account created there that has not sent a transaction
+ *   yet may not exist on chain, and then holds this auth key implicitly.
+ * - `rotated`: the address of the Ed25519 key's classic account, legacy (`SigningScheme.Ed25519`) or
+ *   SingleKey (`SigningScheme.SingleKey`), which keeps its address when it rotates its auth key to the
+ *   MultiKey.
+ * @group Implementation
+ * @category Serialization
+ */
+export type HybridAccountCandidate = {
+  address: AccountAddress;
+  authenticationKey: AuthenticationKey;
+} & ({ origin: "created" } | { origin: "rotated"; previousScheme: SigningScheme.Ed25519 | SigningScheme.SingleKey });
+
+/**
+ * Lists the addresses where the hybrid account of `multiKey` may live: the MultiKey's own address, then
+ * the legacy and the SingleKey addresses of its Ed25519 key. Each holds the MultiKey's auth key once it
+ * is the hybrid; compare it with the auth key the network reports for the address.
+ *
+ * It reads nothing from the network. An account rotated to the MultiKey at any other address is only
+ * found through the indexer (`getAccountsForPublicKey`). Anyone can rotate an account to someone
+ * else's MultiKey, since a rotation needs no signature from the new keys, so check such an account
+ * before trusting it.
+ *
+ * @param multiKey - A hybrid MultiKey, as {@link createHybridMultiKey} creates.
+ * @returns The candidates: created, then rotated from a legacy Ed25519 account, then rotated from a
+ * SingleKey Ed25519 account.
+ * @throws Error if `multiKey` is not a hybrid MultiKey (see {@link isHybridMultiKey}).
+ * @group Implementation
+ * @category Serialization
+ */
+export function getHybridAccountCandidates(multiKey: MultiKey): HybridAccountCandidate[] {
+  if (!isHybridMultiKey(multiKey)) {
+    throw new Error("The MultiKey is not a hybrid MultiKey of Ed25519 then SLH-DSA-SHA2-128s");
+  }
+  const authenticationKey = multiKey.authKey();
+  // Rebuilt from its bytes: `isHybridMultiKey` checks the bytes, not the key classes.
+  const ed25519PublicKey = new Ed25519PublicKey(multiKey.publicKeys[0].publicKey.toUint8Array());
+  return [
+    { origin: "created", address: authenticationKey.derivedAddress(), authenticationKey },
+    {
+      origin: "rotated",
+      previousScheme: SigningScheme.Ed25519,
+      address: ed25519PublicKey.authKey().derivedAddress(),
+      authenticationKey,
+    },
+    {
+      origin: "rotated",
+      previousScheme: SigningScheme.SingleKey,
+      address: new AnyPublicKey(ed25519PublicKey).authKey().derivedAddress(),
+      authenticationKey,
+    },
+  ];
 }
