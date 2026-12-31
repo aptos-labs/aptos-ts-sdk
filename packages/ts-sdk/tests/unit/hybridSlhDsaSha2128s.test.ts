@@ -18,6 +18,7 @@ import {
   deriveHybridAccount,
   deriveHybridSlhDsaPrivateKey,
   HYBRID_DERIVATION_SCHEME,
+  type HybridPublicKeys,
   isHybridMultiKey,
   SlhDsaSha2128sPublicKey,
 } from "../../src/slh-dsa-sha2-128s.js";
@@ -81,7 +82,7 @@ describe("deriveHybridSlhDsaPrivateKey", () => {
 });
 
 /** The public keys of `vector`, read from the fixture: no key generation. */
-function publicKeysOf(vector: HybridVector) {
+function publicKeysOf(vector: HybridVector): HybridPublicKeys {
   return {
     ed25519PublicKey: new Ed25519PublicKey(vector.ed25519_public_key_hex),
     slhDsaPublicKey: new SlhDsaSha2128sPublicKey(vector.slh_dsa_public_key_hex),

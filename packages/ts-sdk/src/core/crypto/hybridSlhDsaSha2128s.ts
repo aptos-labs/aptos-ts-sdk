@@ -9,7 +9,7 @@
  * [Read about the derivation](https://alinush.github.io/post-quantum-aptos#derive-slh-dsa-from-ed25519)
  */
 
-import { AnyPublicKeyVariant } from "../../types/index.js";
+import { Hex } from "../hex.js";
 import { Ed25519PrivateKey, Ed25519PublicKey } from "./ed25519.js";
 import { MultiKey } from "./multiKey.js";
 import { nativeCrypto } from "./nativeCrypto.js";
@@ -50,48 +50,34 @@ export function deriveHybridSlhDsaPrivateKey(ed25519PrivateKey: Ed25519PrivateKe
   }
 }
 
-/** Both keys sign every transaction. */
-const HYBRID_SIGNATURES_REQUIRED = 2;
-
 /**
- * The BCS of a hybrid MultiKey is 70 bytes: `02 | 00 20 <Ed25519 key> | 05 20 <SLH-DSA key> | 02`.
- * These are its fixed bytes, by offset.
+ * The public keys of a hybrid account: its Ed25519 key, and the SLH-DSA-SHA2-128s key derived from the
+ * Ed25519 private key.
+ * @group Implementation
+ * @category Serialization
  */
-const HYBRID_MULTI_KEY_BCS_LENGTH = 70;
-const HYBRID_MULTI_KEY_BCS_LAYOUT: ReadonlyArray<readonly [offset: number, byte: number]> = [
-  [0, 2], // two public keys
-  [1, AnyPublicKeyVariant.Ed25519],
-  [2, Ed25519PublicKey.LENGTH],
-  [35, AnyPublicKeyVariant.SlhDsaSha2_128s],
-  [36, SlhDsaSha2128sPublicKey.LENGTH],
-  [69, HYBRID_SIGNATURES_REQUIRED],
-];
+export type HybridPublicKeys = {
+  ed25519PublicKey: Ed25519PublicKey;
+  slhDsaPublicKey: SlhDsaSha2128sPublicKey;
+};
 
 /**
  * Creates the MultiKey of a hybrid account: the Ed25519 key, then the SLH-DSA-SHA2-128s key, with both
  * signatures required. This order is canonical: the MultiKey's auth key, which is the address of an
  * account created as a hybrid, depends on it.
  *
- * @param args.ed25519PublicKey - The account's Ed25519 public key.
- * @param args.slhDsaPublicKey - The public key of the SLH-DSA-SHA2-128s key derived from it.
+ * @param keys - The account's public keys.
  * @returns The 2-of-2 MultiKey.
  * @group Implementation
  * @category Serialization
  */
-export function createHybridMultiKey(args: {
-  ed25519PublicKey: Ed25519PublicKey;
-  slhDsaPublicKey: SlhDsaSha2128sPublicKey;
-}): MultiKey {
-  return new MultiKey({
-    publicKeys: [args.ed25519PublicKey, args.slhDsaPublicKey],
-    signaturesRequired: HYBRID_SIGNATURES_REQUIRED,
-  });
+export function createHybridMultiKey(keys: HybridPublicKeys): MultiKey {
+  return new MultiKey({ publicKeys: [keys.ed25519PublicKey, keys.slhDsaPublicKey], signaturesRequired: 2 });
 }
 
 /**
  * Whether `multiKey` is a hybrid account's MultiKey, byte for byte: an Ed25519 key, then an
- * SLH-DSA-SHA2-128s key, with both signatures required. It checks the BCS bytes that the chain hashes
- * into the auth key, not the key classes: `AnyPublicKey` takes its variant from the caller.
+ * SLH-DSA-SHA2-128s key, with both signatures required.
  *
  * Move checks neither the key order nor the threshold of a MultiKey an account rotates to, so check
  * a MultiKey before rotating to it.
@@ -102,9 +88,24 @@ export function createHybridMultiKey(args: {
  * @category Serialization
  */
 export function isHybridMultiKey(multiKey: MultiKey): boolean {
-  const bcs = multiKey.bcsToBytes();
-  return (
-    bcs.length === HYBRID_MULTI_KEY_BCS_LENGTH &&
-    HYBRID_MULTI_KEY_BCS_LAYOUT.every(([offset, byte]) => bcs[offset] === byte)
-  );
+  return readHybridPublicKeys(multiKey) !== undefined;
+}
+
+/**
+ * The public keys of `multiKey`, if it is the MultiKey that {@link createHybridMultiKey} creates from
+ * them, byte for byte. Comparing the bytes, which the chain hashes into the auth key, checks the key
+ * variants too: `AnyPublicKey` takes its variant from the caller, not from the key's class.
+ */
+function readHybridPublicKeys(multiKey: MultiKey): HybridPublicKeys | undefined {
+  if (multiKey.publicKeys.length !== 2) return undefined;
+  const [ed25519, slhDsa] = multiKey.publicKeys.map(({ publicKey }) => publicKey.toUint8Array());
+  if (ed25519.length !== Ed25519PublicKey.LENGTH || slhDsa.length !== SlhDsaSha2128sPublicKey.LENGTH) {
+    return undefined;
+  }
+  const keys = {
+    ed25519PublicKey: new Ed25519PublicKey(ed25519),
+    slhDsaPublicKey: new SlhDsaSha2128sPublicKey(slhDsa),
+  };
+  const canonical = Hex.fromHexInput(createHybridMultiKey(keys).bcsToBytes());
+  return canonical.equals(Hex.fromHexInput(multiKey.bcsToBytes())) ? keys : undefined;
 }
