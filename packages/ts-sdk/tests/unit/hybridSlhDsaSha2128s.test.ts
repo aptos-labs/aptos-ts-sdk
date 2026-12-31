@@ -12,11 +12,13 @@ import {
   Hex,
   MultiKey,
   Secp256k1PrivateKey,
+  SigningScheme,
 } from "../../src/index.js";
 import {
   createHybridMultiKey,
   deriveHybridAccount,
   deriveHybridSlhDsaPrivateKey,
+  getHybridAccountCandidates,
   HYBRID_DERIVATION_SCHEME,
   type HybridPublicKeys,
   isHybridMultiKey,
@@ -204,4 +206,24 @@ describe("deriveHybridAccount", () => {
     },
     longTestTimeout,
   );
+});
+
+describe("getHybridAccountCandidates", () => {
+  it.each(fixture.vectors)(
+    "lists the created and both rotated addresses, and the auth key the hybrid holds there: $description",
+    (vector) => {
+      const { authenticationKey, candidates } = getHybridAccountCandidates(createHybridMultiKey(publicKeysOf(vector)));
+
+      expect(hex(authenticationKey.toUint8Array())).toBe(vector.auth_key_hex);
+      expect(candidates.map(({ address, ...origin }) => ({ ...origin, address: address.toStringLong() }))).toEqual([
+        { origin: "created", address: vector.address },
+        { origin: "rotated", previousScheme: SigningScheme.Ed25519, address: vector.legacy_ed25519_address },
+        { origin: "rotated", previousScheme: SigningScheme.SingleKey, address: vector.single_key_ed25519_address },
+      ]);
+    },
+  );
+
+  it("refuses a MultiKey that is not a hybrid's", () => {
+    expect(() => getHybridAccountCandidates(otherOrder)).toThrow("not a hybrid");
+  });
 });
