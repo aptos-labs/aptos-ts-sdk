@@ -20,8 +20,8 @@ import { SlhDsaSha2128sPrivateKey, SlhDsaSha2128sPublicKey } from "./slhDsaSha21
 import { TEXT_ENCODER } from "../../utils/const.js";
 
 /**
- * The ID of the derivation in {@link deriveHybridSlhDsaPrivateKey}. Wallets and the Aptos CLI store it
- * next to the Ed25519 private key, so that a later scheme can never be mistaken for this one.
+ * The ID of the derivation in {@link deriveHybridSlhDsaPrivateKey}. Wallets can store it next to the
+ * Ed25519 private key, so that a later scheme can never be mistaken for this one.
  * @group Implementation
  * @category Serialization
  */
