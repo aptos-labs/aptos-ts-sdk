@@ -27,8 +27,8 @@ import { longTestTimeout } from "./helper.js";
 /**
  * Known answers computed without this SDK by fixtures/generate_hybrid_slh_dsa_sha2_128s_vectors.py:
  * Python's standard library for BIP-39, SLIP-0010, HKDF-SHA512, BCS and SHA3-256, and OpenSSL for
- * the Ed25519 public keys and seeded SLH-DSA-SHA2-128s key generation. Vectors 1 and 2 are Petra's,
- * which the Aptos CLI also checks.
+ * the Ed25519 public keys and seeded SLH-DSA-SHA2-128s key generation. Vectors 1 and 2 are also
+ * Petra Wallet's.
  */
 interface HybridVector {
   description: string;
@@ -60,7 +60,7 @@ function ed25519PrivateKeyOf(vector: HybridVector): Ed25519PrivateKey {
 }
 
 describe("HYBRID_DERIVATION_SCHEME", () => {
-  it("is the ID that wallets and the Aptos CLI record", () => {
+  it("is the ID that the fixture records", () => {
     expect(HYBRID_DERIVATION_SCHEME).toBe(fixture.derivation_scheme);
   });
 });
@@ -136,7 +136,7 @@ describe("isHybridMultiKey", () => {
   });
 
   it("rejects the keys in the other order, which has another address", () => {
-    // Petra's appendix B value: the order changes the auth key.
+    // The order changes the auth key, and so the address.
     expect(hex(otherOrder.authKey().toUint8Array())).toBe(
       "846e3cbfbbff5282c80da9bca15bace91237eb3362da6d69f29fec2be179007e",
     );
