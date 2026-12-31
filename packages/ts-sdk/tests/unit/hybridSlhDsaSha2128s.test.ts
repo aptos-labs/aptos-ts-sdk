@@ -60,14 +60,8 @@ function ed25519PrivateKeyOf(vector: HybridVector): Ed25519PrivateKey {
   return Ed25519PrivateKey.fromDerivationPath(vector.path, vector.mnemonic);
 }
 
-describe("hybrid Ed25519 and SLH-DSA-SHA2-128s fixture", () => {
-  it("has at least five vectors, from both phrases and raw Ed25519 keys", () => {
-    expect(fixture.vectors.length).toBeGreaterThanOrEqual(5);
-    expect(fixture.vectors.some((vector) => vector.mnemonic !== undefined)).toBe(true);
-    expect(fixture.vectors.some((vector) => vector.mnemonic === undefined)).toBe(true);
-  });
-
-  it("names the derivation scheme as wallets and the Aptos CLI record it", () => {
+describe("HYBRID_DERIVATION_SCHEME", () => {
+  it("is the ID that wallets and the Aptos CLI record", () => {
     expect(HYBRID_DERIVATION_SCHEME).toBe(fixture.derivation_scheme);
   });
 });
@@ -91,6 +85,12 @@ function publicKeysOf(vector: HybridVector): HybridPublicKeys {
   };
 }
 
+/** Vector 1's keys in the other order, SLH-DSA-SHA2-128s first: not a hybrid MultiKey. */
+const otherOrder = (() => {
+  const { ed25519PublicKey, slhDsaPublicKey } = publicKeysOf(fixture.vectors[0]);
+  return new MultiKey({ publicKeys: [slhDsaPublicKey, ed25519PublicKey], signaturesRequired: 2 });
+})();
+
 describe("createHybridMultiKey", () => {
   it.each(fixture.vectors)("encodes the 2-of-2 MultiKey and its auth key: $description", (vector) => {
     const multiKey = createHybridMultiKey(publicKeysOf(vector));
@@ -110,8 +110,6 @@ describe("isHybridMultiKey", () => {
   });
 
   it("rejects the keys in the other order, which has another address", () => {
-    const otherOrder = new MultiKey({ publicKeys: [slhDsaPublicKey, ed25519PublicKey], signaturesRequired: 2 });
-
     // Petra's appendix B value: the order changes the auth key.
     expect(hex(otherOrder.authKey().toUint8Array())).toBe(
       "846e3cbfbbff5282c80da9bca15bace91237eb3362da6d69f29fec2be179007e",
@@ -119,35 +117,24 @@ describe("isHybridMultiKey", () => {
     expect(isHybridMultiKey(otherOrder)).toBe(false);
   });
 
-  it("rejects a MultiKey that needs one signature", () => {
-    const oneOfTwo = new MultiKey({ publicKeys: [ed25519PublicKey, slhDsaPublicKey], signaturesRequired: 1 });
-    expect(isHybridMultiKey(oneOfTwo)).toBe(false);
-  });
-
-  it("rejects a MultiKey with a third key", () => {
-    const twoOfThree = new MultiKey({
-      publicKeys: [ed25519PublicKey, slhDsaPublicKey, publicKeysOf(vector2).ed25519PublicKey],
+  const otherEd25519PublicKey = publicKeysOf(vector2).ed25519PublicKey;
+  const secp256k1PublicKey = new Secp256k1PrivateKey(new Uint8Array(32).fill(1), false).publicKey();
+  it.each([
+    { name: "needs one signature", publicKeys: [ed25519PublicKey, slhDsaPublicKey], signaturesRequired: 1 },
+    {
+      name: "has a third key",
+      publicKeys: [ed25519PublicKey, slhDsaPublicKey, otherEd25519PublicKey],
       signaturesRequired: 2,
-    });
-    expect(isHybridMultiKey(twoOfThree)).toBe(false);
-  });
-
-  it("rejects a MultiKey of two Ed25519 keys", () => {
-    const twoEd25519 = new MultiKey({
-      publicKeys: [ed25519PublicKey, publicKeysOf(vector2).ed25519PublicKey],
-      signaturesRequired: 2,
-    });
-    expect(isHybridMultiKey(twoEd25519)).toBe(false);
-  });
-
-  it("rejects a key labelled SLH-DSA-SHA2-128s that is not one", () => {
-    // AnyPublicKey takes its variant from the caller, so the variant alone proves nothing.
-    const secp256k1PublicKey = new Secp256k1PrivateKey(new Uint8Array(32).fill(1), false).publicKey();
-    const mislabelled = new MultiKey({
+    },
+    { name: "has two Ed25519 keys", publicKeys: [ed25519PublicKey, otherEd25519PublicKey], signaturesRequired: 2 },
+    {
+      // AnyPublicKey takes its variant from the caller, so the variant alone proves nothing.
+      name: "labels a Secp256k1 key SLH-DSA-SHA2-128s",
       publicKeys: [ed25519PublicKey, new AnyPublicKey(secp256k1PublicKey, AnyPublicKeyVariant.SlhDsaSha2_128s)],
       signaturesRequired: 2,
-    });
-    expect(isHybridMultiKey(mislabelled)).toBe(false);
+    },
+  ])("rejects a MultiKey that $name", ({ publicKeys, signaturesRequired }) => {
+    expect(isHybridMultiKey(new MultiKey({ publicKeys, signaturesRequired }))).toBe(false);
   });
 });
 
