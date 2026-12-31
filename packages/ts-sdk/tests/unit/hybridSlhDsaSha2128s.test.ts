@@ -196,9 +196,6 @@ describe("getHybridAccountCandidates", () => {
   );
 
   it("refuses a MultiKey that is not a hybrid's", () => {
-    const { ed25519PublicKey, slhDsaPublicKey } = publicKeysOf(fixture.vectors[0]);
-    const otherOrder = new MultiKey({ publicKeys: [slhDsaPublicKey, ed25519PublicKey], signaturesRequired: 2 });
-
     expect(() => getHybridAccountCandidates(otherOrder)).toThrow("not a hybrid");
   });
 });

@@ -138,8 +138,7 @@ export type HybridAccountCandidate =
  * before trusting it.
  *
  * @param multiKey - A hybrid MultiKey, as {@link createHybridMultiKey} creates.
- * @returns The auth key the hybrid holds, and the candidates: created, then rotated from a legacy
- * Ed25519 account, then rotated from a SingleKey Ed25519 account.
+ * @returns The auth key the hybrid holds, and the candidates in that order.
  * @throws Error if `multiKey` is not a hybrid MultiKey (see {@link isHybridMultiKey}).
  * @group Implementation
  * @category Account (On-Chain Model)
