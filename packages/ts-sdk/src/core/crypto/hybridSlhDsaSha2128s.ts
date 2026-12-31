@@ -43,12 +43,13 @@ const HKDF_INFO = TEXT_ENCODER.encode("SLH-DSA-SHA2-128s private key from Ed2551
  * @category Serialization
  */
 export function deriveHybridSlhDsaPrivateKey(ed25519PrivateKey: Ed25519PrivateKey): SlhDsaSha2128sPrivateKey {
-  const ikm = ed25519PrivateKey.toUint8Array();
+  // Copy the bytes before wiping them: before ts-sdk 8.1.0, `toUint8Array()` returned the key's own
+  // buffer, and a key from another installed version of the SDK may still do so.
+  const ikm = new Uint8Array(ed25519PrivateKey.toUint8Array());
   try {
     const threeSeeds = nativeCrypto.hkdfSha512(ikm, HKDF_SALT, HKDF_INFO, SlhDsaSha2128sPrivateKey.LENGTH);
     return new SlhDsaSha2128sPrivateKey(threeSeeds, false);
   } finally {
-    // `toUint8Array()` returns a copy, so this wipes only the copy.
     ikm.fill(0);
   }
 }
@@ -71,19 +72,32 @@ export type HybridPublicKeys = {
  *
  * @param keys - The account's public keys.
  * @returns The 2-of-2 MultiKey.
+ * @throws Error if the keys are not this SDK's `Ed25519PublicKey` and `SlhDsaSha2128sPublicKey`, as
+ * when JavaScript callers pass them the other way round or from another installed version of the SDK.
  * @group Implementation
  * @category Serialization
  */
 export function createHybridMultiKey(keys: HybridPublicKeys): MultiKey {
-  return new MultiKey({ publicKeys: [keys.ed25519PublicKey, keys.slhDsaPublicKey], signaturesRequired: 2 });
+  const { ed25519PublicKey, slhDsaPublicKey } = keys;
+  if (!(ed25519PublicKey instanceof Ed25519PublicKey) || !(slhDsaPublicKey instanceof SlhDsaSha2128sPublicKey)) {
+    throw new Error(
+      "A hybrid MultiKey takes an Ed25519PublicKey, then an SlhDsaSha2128sPublicKey, both from this version of the SDK",
+    );
+  }
+  return new MultiKey({ publicKeys: [ed25519PublicKey, slhDsaPublicKey], signaturesRequired: 2 });
 }
 
 /**
  * Whether `multiKey` is a hybrid account's MultiKey, byte for byte: an Ed25519 key, then an
  * SLH-DSA-SHA2-128s key, with both signatures required.
  *
+ * It checks the encoding only, not that the SLH-DSA-SHA2-128s key is derived from the Ed25519 key:
+ * only the Ed25519 private key can show that, so any Ed25519 key with any SLH-DSA-SHA2-128s key
+ * passes.
+ *
  * Move checks neither the key order nor the threshold of a MultiKey an account rotates to, so check
- * a MultiKey before rotating to it.
+ * a MultiKey before rotating to it. To rotate an account to its own hybrid, build the MultiKey from
+ * the account's Ed25519 private key with `deriveHybridAccount`.
  *
  * @param multiKey - The MultiKey to check.
  * @returns Whether it is a canonical hybrid MultiKey.

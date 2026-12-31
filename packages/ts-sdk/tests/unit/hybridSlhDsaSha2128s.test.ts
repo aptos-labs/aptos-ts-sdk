@@ -76,6 +76,24 @@ describe("deriveHybridSlhDsaPrivateKey", () => {
 
     expect(hex(slhDsaPrivateKey.toUint8Array())).toBe(vector.slh_dsa_private_key_hex);
   });
+
+  it("leaves the caller's key intact, even one that hands out its own buffer as SDKs before 8.1.0 did", () => {
+    /** An `Ed25519PrivateKey` whose `toUint8Array()` returns its own buffer, as in ts-sdk 8.0.2. */
+    class BufferSharingEd25519PrivateKey extends Ed25519PrivateKey {
+      private readonly bytes = super.toUint8Array();
+
+      override toUint8Array(): Uint8Array {
+        return this.bytes;
+      }
+    }
+    const [vector] = fixture.vectors;
+    const ed25519PrivateKey = new BufferSharingEd25519PrivateKey(vector.ed25519_private_key_hex, false);
+
+    const slhDsaPrivateKey = deriveHybridSlhDsaPrivateKey(ed25519PrivateKey);
+
+    expect(hex(ed25519PrivateKey.toUint8Array())).toBe(vector.ed25519_private_key_hex);
+    expect(hex(slhDsaPrivateKey.toUint8Array())).toBe(vector.slh_dsa_private_key_hex);
+  });
 });
 
 /** The public keys of `vector`, read from the fixture: no key generation. */
@@ -99,6 +117,15 @@ describe("createHybridMultiKey", () => {
     expect(hex(multiKey.bcsToBytes())).toBe(vector.bcs_multi_key_hex);
     expect(hex(multiKey.authKey().toUint8Array())).toBe(vector.auth_key_hex);
     expect(multiKey.authKey().derivedAddress().toStringLong()).toBe(vector.address);
+  });
+
+  it("refuses the keys the other way round, which JavaScript callers can pass", () => {
+    const { ed25519PublicKey, slhDsaPublicKey } = publicKeysOf(fixture.vectors[0]);
+    const swapped = { ed25519PublicKey: slhDsaPublicKey, slhDsaPublicKey: ed25519PublicKey };
+
+    expect(() => createHybridMultiKey(swapped as unknown as HybridPublicKeys)).toThrow(
+      "takes an Ed25519PublicKey, then an SlhDsaSha2128sPublicKey",
+    );
   });
 });
 
