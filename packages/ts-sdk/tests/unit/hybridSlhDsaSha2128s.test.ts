@@ -195,30 +195,15 @@ describe("deriveHybridAccount", () => {
 
 describe("getHybridAccountCandidates", () => {
   it.each(fixture.vectors)(
-    "lists A_H, A_L and A_S with the auth key each holds as a hybrid: $description",
+    "lists the created and both rotated addresses, and the auth key the hybrid holds there: $description",
     (vector) => {
-      const candidates = getHybridAccountCandidates(createHybridMultiKey(publicKeysOf(vector)));
+      const { authenticationKey, candidates } = getHybridAccountCandidates(createHybridMultiKey(publicKeysOf(vector)));
 
-      expect(
-        candidates.map(({ address, authenticationKey, ...origin }) => ({
-          ...origin,
-          address: address.toStringLong(),
-          authenticationKey: hex(authenticationKey.toUint8Array()),
-        })),
-      ).toEqual([
-        { origin: "created", address: vector.address, authenticationKey: vector.auth_key_hex },
-        {
-          origin: "rotated",
-          previousScheme: SigningScheme.Ed25519,
-          address: vector.legacy_ed25519_address,
-          authenticationKey: vector.auth_key_hex,
-        },
-        {
-          origin: "rotated",
-          previousScheme: SigningScheme.SingleKey,
-          address: vector.single_key_ed25519_address,
-          authenticationKey: vector.auth_key_hex,
-        },
+      expect(hex(authenticationKey.toUint8Array())).toBe(vector.auth_key_hex);
+      expect(candidates.map(({ address, ...origin }) => ({ ...origin, address: address.toStringLong() }))).toEqual([
+        { origin: "created", address: vector.address },
+        { origin: "rotated", previousScheme: SigningScheme.Ed25519, address: vector.legacy_ed25519_address },
+        { origin: "rotated", previousScheme: SigningScheme.SingleKey, address: vector.single_key_ed25519_address },
       ]);
     },
   );

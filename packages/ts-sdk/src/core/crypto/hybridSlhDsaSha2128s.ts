@@ -115,26 +115,24 @@ function readHybridPublicKeys(multiKey: MultiKey): HybridPublicKeys | undefined 
 }
 
 /**
- * An address where the hybrid account of an Ed25519 key may live, and the auth key that the account
- * holds there once it is that hybrid: the hybrid MultiKey's auth key.
+ * An address where the hybrid account of an Ed25519 key may live:
  *
  * - `created`: the MultiKey's own address. An account created there that has not sent a transaction
- *   yet may not exist on chain, and then holds this auth key implicitly.
+ *   yet may not exist on chain, and then holds the MultiKey's auth key implicitly.
  * - `rotated`: the address of the Ed25519 key's classic account, legacy (`SigningScheme.Ed25519`) or
  *   SingleKey (`SigningScheme.SingleKey`), which keeps its address when it rotates its auth key to the
  *   MultiKey.
  * @group Implementation
- * @category Serialization
+ * @category Account (On-Chain Model)
  */
-export type HybridAccountCandidate = {
-  address: AccountAddress;
-  authenticationKey: AuthenticationKey;
-} & ({ origin: "created" } | { origin: "rotated"; previousScheme: SigningScheme.Ed25519 | SigningScheme.SingleKey });
+export type HybridAccountCandidate =
+  | { origin: "created"; address: AccountAddress }
+  | { origin: "rotated"; previousScheme: SigningScheme.Ed25519 | SigningScheme.SingleKey; address: AccountAddress };
 
 /**
  * Lists the addresses where the hybrid account of `multiKey` may live: the MultiKey's own address, then
- * the legacy and the SingleKey addresses of its Ed25519 key. Each holds the MultiKey's auth key once it
- * is the hybrid; compare it with the auth key the network reports for the address.
+ * the legacy and the SingleKey addresses of its Ed25519 key. At each of them, the hybrid holds the
+ * MultiKey's auth key: compare it with the auth key the network reports for the address.
  *
  * It reads nothing from the network. An account rotated to the MultiKey at any other address is only
  * found through the indexer (`getAccountsForPublicKey`). Anyone can rotate an account to someone
@@ -142,32 +140,36 @@ export type HybridAccountCandidate = {
  * before trusting it.
  *
  * @param multiKey - A hybrid MultiKey, as {@link createHybridMultiKey} creates.
- * @returns The candidates: created, then rotated from a legacy Ed25519 account, then rotated from a
- * SingleKey Ed25519 account.
+ * @returns The auth key the hybrid holds, and the candidates: created, then rotated from a legacy
+ * Ed25519 account, then rotated from a SingleKey Ed25519 account.
  * @throws Error if `multiKey` is not a hybrid MultiKey (see {@link isHybridMultiKey}).
  * @group Implementation
- * @category Serialization
+ * @category Account (On-Chain Model)
  */
-export function getHybridAccountCandidates(multiKey: MultiKey): HybridAccountCandidate[] {
-  if (!isHybridMultiKey(multiKey)) {
+export function getHybridAccountCandidates(multiKey: MultiKey): {
+  authenticationKey: AuthenticationKey;
+  candidates: HybridAccountCandidate[];
+} {
+  const keys = readHybridPublicKeys(multiKey);
+  if (keys === undefined) {
     throw new Error("The MultiKey is not a hybrid MultiKey of Ed25519 then SLH-DSA-SHA2-128s");
   }
+  const { ed25519PublicKey } = keys;
   const authenticationKey = multiKey.authKey();
-  // Rebuilt from its bytes: `isHybridMultiKey` checks the bytes, not the key classes.
-  const ed25519PublicKey = new Ed25519PublicKey(multiKey.publicKeys[0].publicKey.toUint8Array());
-  return [
-    { origin: "created", address: authenticationKey.derivedAddress(), authenticationKey },
-    {
-      origin: "rotated",
-      previousScheme: SigningScheme.Ed25519,
-      address: ed25519PublicKey.authKey().derivedAddress(),
-      authenticationKey,
-    },
-    {
-      origin: "rotated",
-      previousScheme: SigningScheme.SingleKey,
-      address: new AnyPublicKey(ed25519PublicKey).authKey().derivedAddress(),
-      authenticationKey,
-    },
-  ];
+  return {
+    authenticationKey,
+    candidates: [
+      { origin: "created", address: authenticationKey.derivedAddress() },
+      {
+        origin: "rotated",
+        previousScheme: SigningScheme.Ed25519,
+        address: ed25519PublicKey.authKey().derivedAddress(),
+      },
+      {
+        origin: "rotated",
+        previousScheme: SigningScheme.SingleKey,
+        address: new AnyPublicKey(ed25519PublicKey).authKey().derivedAddress(),
+      },
+    ],
+  };
 }
