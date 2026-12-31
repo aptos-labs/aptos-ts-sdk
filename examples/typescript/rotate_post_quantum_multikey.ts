@@ -30,8 +30,8 @@ const nextPqSigner = Account.fromPrivateKey({ privateKey: SlhDsaSha2128sPrivateK
 const ed25519Signer = Account.generate({ scheme: SigningSchemeInput.Ed25519, legacy: false });
 const secp256k1Signer = Account.generate({ scheme: SigningSchemeInput.Secp256k1Ecdsa });
 
-// The classical key comes first and the SLH-DSA key second, the canonical order of hybrid accounts
-// (`createHybridMultiKey` in `@aptos-labs/ts-sdk/slh-dsa-sha2-128s`). The order changes the auth key.
+// The classical key comes first and the SLH-DSA key second, as in hybrid accounts. The order changes
+// the auth key.
 const initialAccount = MultiKeyAccount.fromPublicKeysAndSigners({
   publicKeys: [ed25519Signer.publicKey, firstPqSigner.publicKey],
   signaturesRequired: 2,
