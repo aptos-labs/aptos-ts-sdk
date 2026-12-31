@@ -25,9 +25,10 @@ import {
 import { longTestTimeout } from "./helper.js";
 
 /**
- * Known answers computed without this SDK: Python's standard library for BIP-39, SLIP-0010,
- * HKDF-SHA512, BCS and SHA3-256, and OpenSSL 4.1 for the Ed25519 public keys and seeded
- * SLH-DSA-SHA2-128s key generation. Vectors 1 and 2 are Petra's, which the Aptos CLI also checks.
+ * Known answers computed without this SDK by fixtures/generate_hybrid_slh_dsa_sha2_128s_vectors.py:
+ * Python's standard library for BIP-39, SLIP-0010, HKDF-SHA512, BCS and SHA3-256, and OpenSSL for
+ * the Ed25519 public keys and seeded SLH-DSA-SHA2-128s key generation. Vectors 1 and 2 are Petra's,
+ * which the Aptos CLI also checks.
  */
 interface HybridVector {
   description: string;
