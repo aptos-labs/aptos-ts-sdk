@@ -148,10 +148,10 @@ export type HybridAccountCandidate =
  *
  * It reads nothing from the network. An account rotated to the MultiKey at any other address is only
  * found through the indexer:
- * `getAccountsForPublicKey({ publicKey: multiKey, options: { includeUnverified: true } })`. Without
- * `includeUnverified`, the indexer leaves out an account that has not signed with the MultiKey since
- * it rotated to it. Anyone can rotate an account to someone else's MultiKey, since a rotation needs
- * no signature from the new keys, so check such an account before trusting it.
+ * `aptos.getAccountsForPublicKey({ publicKey: multiKey, options: { includeUnverified: true } })`.
+ * Without `includeUnverified`, the indexer leaves out an account that has not signed with the
+ * MultiKey since it rotated to it. Anyone can rotate an account to someone else's MultiKey, since a
+ * rotation needs no signature from the new keys, so check such an account before trusting it.
  *
  * @param multiKey - A hybrid MultiKey, as {@link createHybridMultiKey} creates.
  * @returns The auth key the hybrid holds, and the candidates in that order.
