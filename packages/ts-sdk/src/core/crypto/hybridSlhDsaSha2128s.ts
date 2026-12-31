@@ -9,11 +9,11 @@
  * [Read about the derivation](https://alinush.github.io/post-quantum-aptos#derive-slh-dsa-from-ed25519)
  */
 
-import { Hex } from "../hex.js";
 import { Ed25519PrivateKey, Ed25519PublicKey } from "./ed25519.js";
 import { MultiKey } from "./multiKey.js";
 import { nativeCrypto } from "./nativeCrypto.js";
 import { SlhDsaSha2128sPrivateKey, SlhDsaSha2128sPublicKey } from "./slhDsaSha2128s.js";
+import { TEXT_ENCODER } from "../../utils/const.js";
 
 /**
  * The ID of the derivation in {@link deriveHybridSlhDsaPrivateKey}. Wallets and the Aptos CLI store it
@@ -23,7 +23,6 @@ import { SlhDsaSha2128sPrivateKey, SlhDsaSha2128sPublicKey } from "./slhDsaSha21
  */
 export const HYBRID_DERIVATION_SCHEME = "ed25519-hkdf-sha512-v1";
 
-const TEXT_ENCODER = new TextEncoder();
 const HKDF_SALT = TEXT_ENCODER.encode("aptos-slh-dsa-sha2-128s-v1");
 const HKDF_INFO = TEXT_ENCODER.encode("SLH-DSA-SHA2-128s private key from Ed25519 private key");
 
@@ -106,6 +105,5 @@ function readHybridPublicKeys(multiKey: MultiKey): HybridPublicKeys | undefined 
     ed25519PublicKey: new Ed25519PublicKey(ed25519),
     slhDsaPublicKey: new SlhDsaSha2128sPublicKey(slhDsa),
   };
-  const canonical = Hex.fromHexInput(createHybridMultiKey(keys).bcsToBytes());
-  return canonical.equals(Hex.fromHexInput(multiKey.bcsToBytes())) ? keys : undefined;
+  return createHybridMultiKey(keys).bcsToHex().equals(multiKey.bcsToHex()) ? keys : undefined;
 }
