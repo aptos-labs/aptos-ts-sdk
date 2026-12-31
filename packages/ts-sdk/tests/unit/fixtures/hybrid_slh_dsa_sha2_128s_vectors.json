@@ -1,0 +1,93 @@
+{
+  "derivation_scheme": "ed25519-hkdf-sha512-v1",
+  "hkdf": {
+    "hash": "sha512",
+    "salt_utf8": "aptos-slh-dsa-sha2-128s-v1",
+    "info_utf8": "SLH-DSA-SHA2-128s private key from Ed25519 private key",
+    "output_length": 48
+  },
+  "multi_key": {
+    "any_public_key_variants": [0, 5],
+    "signatures_required": 2
+  },
+  "vectors": [
+    {
+      "description": "Ed25519 private key of RFC 8032 section 7.1, test 1",
+      "ed25519_private_key_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "ed25519_public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "slh_dsa_private_key_hex": "a35c194aae6e93f525a3a7a13bff27273d58bfec7125e6d542f2023919e9883bf9076ffdf1b3aec423bb06c0a5685f9a",
+      "slh_dsa_public_key_hex": "f9076ffdf1b3aec423bb06c0a5685f9a317ca0cf9cdf05f92936e1a5e856edfd",
+      "bcs_multi_key_hex": "020020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a0520f9076ffdf1b3aec423bb06c0a5685f9a317ca0cf9cdf05f92936e1a5e856edfd02",
+      "auth_key_hex": "5d347e74caeeebb7cf9487968a4a00896177d01fe6e8cbe9f4d64652d287ddad",
+      "address": "0x5d347e74caeeebb7cf9487968a4a00896177d01fe6e8cbe9f4d64652d287ddad",
+      "legacy_ed25519_address": "0x63c5215e87770d17b9f4cd47c777e322f4eb152cfd2054c1080fd9d57c48913b",
+      "single_key_ed25519_address": "0xf5a7e0904d81dda916e5bfcfa1d71c45840538ae450a7e0c8a177b58631f3da3"
+    },
+    {
+      "description": "BIP-39 test phrase, first account",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "path": "m/44'/637'/0'/0'/0'",
+      "ed25519_private_key_hex": "cc92c0eaf80206d817f150e21917f797e49cf644a33ac514de3c316baa2f1bf5",
+      "ed25519_public_key_hex": "a686f0309ab80312979606cfccc10ea2740147ae6888351488d11c46f08fbf60",
+      "slh_dsa_private_key_hex": "e955adc347037f162c54ac5daadb2549c57e499942b2fdffe36cda93fa1bf217c2832601dc00674dd43781640c6f78d6",
+      "slh_dsa_public_key_hex": "c2832601dc00674dd43781640c6f78d6c868a0f37d804bf04065764793f9ac5e",
+      "bcs_multi_key_hex": "020020a686f0309ab80312979606cfccc10ea2740147ae6888351488d11c46f08fbf600520c2832601dc00674dd43781640c6f78d6c868a0f37d804bf04065764793f9ac5e02",
+      "auth_key_hex": "9fc5eb4477da5ba9df1083bec3b4fa716f5e83cecb3fe1886c1af96e88da9651",
+      "address": "0x9fc5eb4477da5ba9df1083bec3b4fa716f5e83cecb3fe1886c1af96e88da9651",
+      "legacy_ed25519_address": "0xeb663b681209e7087d681c5d3eed12aaa8e1915e7c87794542c3f96e94b3d3bf",
+      "single_key_ed25519_address": "0x80ce9a268bbff003590bbe815d508f9619aa29ffe300fdacad9740a68773fb75"
+    },
+    {
+      "description": "Ed25519 private key of RFC 8032 section 7.1, test 2",
+      "ed25519_private_key_hex": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+      "ed25519_public_key_hex": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+      "slh_dsa_private_key_hex": "609889eb295ec08454026693e82ca0d8939ba3d8fc7bdc5c0f394c9ef0145d0ed13371c4bfe44bb59b44f1164f618936",
+      "slh_dsa_public_key_hex": "d13371c4bfe44bb59b44f1164f6189369cd59b752202687b93624cd899acaea2",
+      "bcs_multi_key_hex": "0200203d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c0520d13371c4bfe44bb59b44f1164f6189369cd59b752202687b93624cd899acaea202",
+      "auth_key_hex": "7a3d6d22114b7dd1e3883faee8e49354bccffef99b8269008cb31ea9154487b5",
+      "address": "0x7a3d6d22114b7dd1e3883faee8e49354bccffef99b8269008cb31ea9154487b5",
+      "legacy_ed25519_address": "0xc0b0918edf3a763a3001744584b0d26873ec883e02af5e7cfa88e50240ac1032",
+      "single_key_ed25519_address": "0x7bd2af13e05e7e31a8eb8dd9e3120a8f60ef61ec61db46befaf48493eda42697"
+    },
+    {
+      "description": "Ed25519 private key of RFC 8032 section 7.1, test 3",
+      "ed25519_private_key_hex": "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+      "ed25519_public_key_hex": "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+      "slh_dsa_private_key_hex": "ed73003d114b8d422ddd2b214e26ac6d9bd0291b5612a64f397ba6df916ed5a4b3d11ae6f1d96caea8bdf9d76b19bed8",
+      "slh_dsa_public_key_hex": "b3d11ae6f1d96caea8bdf9d76b19bed8dbc36547f4ed5111e62e3e1ce4e8b6dd",
+      "bcs_multi_key_hex": "020020fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb9115489080250520b3d11ae6f1d96caea8bdf9d76b19bed8dbc36547f4ed5111e62e3e1ce4e8b6dd02",
+      "auth_key_hex": "d3d95be60818c6850f962e8b0f0aa00343f49550efa97dde693360131be8c1a5",
+      "address": "0xd3d95be60818c6850f962e8b0f0aa00343f49550efa97dde693360131be8c1a5",
+      "legacy_ed25519_address": "0xf240e7773f5c417077b620a729265dd288773aa41d3395499c6678ec5146aaf2",
+      "single_key_ed25519_address": "0x8c8ff4bc81064da344c629cec2083c2282055850cdcd542c39400f82640c8f41"
+    },
+    {
+      "description": "BIP-39 test phrase, second account",
+      "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+      "path": "m/44'/637'/1'/0'/0'",
+      "ed25519_private_key_hex": "4c6f5a6b687631dd52f32c97457e895fb57947b9b827c6697c11cd7b2a075c5b",
+      "ed25519_public_key_hex": "7066056912887f31a78105b4dfea40a69172a3893f9f723aca9279e4f2cda7d4",
+      "slh_dsa_private_key_hex": "360913264ab3099320c064cd2d661f4fdf28a623e8c544a071b748e43224d0886a0f317b8f93ebce131003c5974d4b8f",
+      "slh_dsa_public_key_hex": "6a0f317b8f93ebce131003c5974d4b8f1b3a40648b44898e8045265f93ab9baf",
+      "bcs_multi_key_hex": "0200207066056912887f31a78105b4dfea40a69172a3893f9f723aca9279e4f2cda7d405206a0f317b8f93ebce131003c5974d4b8f1b3a40648b44898e8045265f93ab9baf02",
+      "auth_key_hex": "f3f0733ea5913692d03e15ae9a43e295088b918f657b10648ca5e7933db8b409",
+      "address": "0xf3f0733ea5913692d03e15ae9a43e295088b918f657b10648ca5e7933db8b409",
+      "legacy_ed25519_address": "0xf867372dfec13fb6c0740d4b574363685e10e6f243e9554ffa8f6e698e940efa",
+      "single_key_ed25519_address": "0xbf8d768d1151fcc7bb9fce5cad06031c251d363c1df8bb07d95ae4cfc76984f3"
+    },
+    {
+      "description": "Another BIP-39 test phrase, first account",
+      "mnemonic": "legal winner thank year wave sausage worth useful legal winner thank yellow",
+      "path": "m/44'/637'/0'/0'/0'",
+      "ed25519_private_key_hex": "ec1587e9e79fa10bd0d2560233f571cd467a8b3d7de48691aa5e675c656f0e68",
+      "ed25519_public_key_hex": "7b38900e759c34278e70aa08c7e9bc1d1b3b8ac2c82806818e99f6b7b77cb578",
+      "slh_dsa_private_key_hex": "bacf5e12c10350adc8031c9475de019545aefc8d19a2c552192f345593306f9270d452455a1ffdc5c44f15c277a50487",
+      "slh_dsa_public_key_hex": "70d452455a1ffdc5c44f15c277a50487b4e60f9e4dc0a1069a6dd6df87661221",
+      "bcs_multi_key_hex": "0200207b38900e759c34278e70aa08c7e9bc1d1b3b8ac2c82806818e99f6b7b77cb578052070d452455a1ffdc5c44f15c277a50487b4e60f9e4dc0a1069a6dd6df8766122102",
+      "auth_key_hex": "86f6dd28468ab1d802411bcde2ec434d52820e602b3b89dc8640e484ce8efd92",
+      "address": "0x86f6dd28468ab1d802411bcde2ec434d52820e602b3b89dc8640e484ce8efd92",
+      "legacy_ed25519_address": "0xa3a54a136006c8ec675ab183930bcdf9a8c19e3c71bc1fa2ad5539ff3bb605f2",
+      "single_key_ed25519_address": "0xb6601dbadfe45761c2a7f1592e116804c10a745a37572e1cce2dc271da46e9d9"
+    }
+  ]
+}
