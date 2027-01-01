@@ -87,7 +87,7 @@ describe("internal/transaction — basic queries", () => {
 
       const result = await getTransactionByVersion({ aptosConfig: mock.config, ledgerVersion: 100 });
 
-      expect(result.version).toBe("100");
+      expect(result).toMatchObject({ version: "100" });
       expectRequest(mock.requests[0], {
         method: "GET",
         originMethod: "getTransactionByVersion",
@@ -154,7 +154,7 @@ describe("internal/transaction — basic queries", () => {
       const txns = await getTransactions({ aptosConfig: mock.config, options: { offset: 10, limit: 2 } });
 
       expect(txns).toHaveLength(2);
-      expect(txns[0].version).toBe("1");
+      expect(txns[0]).toMatchObject({ version: "1" });
       expectRequest(mock.requests[0], {
         method: "GET",
         originMethod: "getTransactions",
@@ -193,6 +193,21 @@ describe("internal/transaction — basic queries", () => {
 
       const body = mock.requests[0]?.body as { variables?: { where_condition?: unknown } };
       expect(body.variables?.where_condition).toEqual({ processor: { _eq: ProcessorType.DEFAULT } });
+    });
+
+    it("keeps waiting while the processor has no status row yet", async () => {
+      const mock = createMockClient();
+      mock.enqueue({ data: { data: { processor_status: [] } } });
+      mock.enqueue({
+        data: { data: { processor_status: [{ processor: ProcessorType.DEFAULT, last_success_version: "88" }] } },
+      });
+
+      await waitForIndexer({
+        aptosConfig: mock.config,
+        minimumLedgerVersion: 80,
+        processorType: ProcessorType.DEFAULT,
+      });
+      expect(mock.requests).toHaveLength(2);
     });
 
     it("throws after the default indexer sync timeout when the indexer never catches up", async () => {
@@ -267,6 +282,26 @@ describe("internal/transaction — basic queries", () => {
         urlIncludes: "blocks/by_version/100",
       });
       expect(mock.requests[0]?.params).toEqual({ with_transactions: undefined });
+    });
+
+    it("includes the last transaction when it is the only one on the last page", async () => {
+      const mock = createMockClient();
+      const txns = (first: number, last: number) =>
+        Array.from({ length: last - first + 1 }, (_, i) => userTxn({ version: String(first + i) } as never));
+      // The block response holds at most 100 transactions here, and the block has 101.
+      mock.setResponder((req) =>
+        req.url.includes("blocks/by_height")
+          ? { data: { ...blockResponse, first_version: "100", last_version: "200", transactions: txns(100, 199) } }
+          : { data: txns(Number(req.params?.start), 200) },
+      );
+
+      const result = await getBlockByHeight({
+        aptosConfig: mock.config,
+        blockHeight: 10,
+        options: { withTransactions: true },
+      });
+      expect(result.transactions).toHaveLength(101);
+      expect(result.transactions?.at(-1)).toMatchObject({ version: "200" });
     });
 
     it("getBlockByHeight: GETs blocks/by_height/<h>", async () => {

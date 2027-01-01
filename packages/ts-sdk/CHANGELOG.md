@@ -18,6 +18,8 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 ## Fixed
 
 - `waitForTransaction` now honours `timeoutSecs`: it also bounds each request and delay, time spent in requests counts towards it, delays between lookups grow to at most 2 seconds, and the transaction is looked up once more at the deadline (for at most 2 seconds). Previously a hung request blocked it forever, and a transaction committed during the last delay was reported as timed out.
+- `getBlockByVersion` and `getBlockByHeight` with `withTransactions` no longer miss the block's last transaction when it is the only one on the last page.
+- `waitForIndexer` no longer throws a `TypeError` while the requested processor has no status row yet; it keeps waiting.
 
 # 8.1.0 (2026-12-25)
 

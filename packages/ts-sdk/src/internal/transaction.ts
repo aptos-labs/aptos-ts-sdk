@@ -385,7 +385,10 @@ export async function waitForIndexer(args: {
       // Get the last success version from the specific processor
 
       const processor = await getProcessorStatus({ aptosConfig, processorType });
-      indexerVersion = processor.last_success_version;
+      // There is no row until the processor has written its first status: not synced yet.
+      if (processor !== undefined) {
+        indexerVersion = processor.last_success_version;
+      }
     }
 
     if (indexerVersion >= minimumLedgerVersion) {
@@ -683,7 +686,7 @@ async function fillBlockTransactions(args: {
     // amounts
     const fetchFutures = [];
     const pageSize = 100n;
-    for (let i = latestVersion + 1n; i < lastVersion; i += BigInt(100)) {
+    for (let i = latestVersion + 1n; i <= lastVersion; i += BigInt(100)) {
       fetchFutures.push(
         getTransactions({
           aptosConfig,
