@@ -167,9 +167,9 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
   private unsubmittedPayloads = 0;
 
   /**
-   * Whether `processTransactions` is currently checking a batch of submitted transactions.
+   * Number of submitted transactions that `processTransactions` is currently checking.
    */
-  private processingBatch = false;
+  private transactionsBeingChecked = 0;
 
   /**
    * Number of transactions handled since the last `ExecutionFinish` event.
@@ -200,7 +200,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
     if (
       this.handledSinceFinish === 0 ||
       this.unsubmittedPayloads > 0 ||
-      this.processingBatch ||
+      this.transactionsBeingChecked > 0 ||
       !this.transactionsQueue.isEmpty() ||
       !this.outstandingTransactions.isEmpty()
     ) {
@@ -385,6 +385,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
 
   /**
    * Reads the outstanding transaction queue and checks each successfully submitted transaction's execution status.
+   * Transactions are checked concurrently, so their events can arrive in a different order than they were sent.
    * Runs concurrently with `submitNextTransaction` until `stop()`. This method does not throw.
    *
    * @event TransactionWorkerEventsEnum.TransactionExecuted - Emitted when a transaction executes successfully.
@@ -396,38 +397,47 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
    */
   async processTransactions() {
     const { generation } = this;
+    const checks = new Set<Promise<void>>();
     while (this.generation === generation) {
-      const batch: Array<[Promise<PendingTransactionResponse>, bigint]> = [];
+      let outstanding: [Promise<PendingTransactionResponse>, bigint];
       try {
-        batch.push(await this.outstandingTransactions.dequeue());
+        outstanding = await this.outstandingTransactions.dequeue();
       } catch {
         // The queue was cancelled by `stop()`.
-        return;
+        break;
       }
-      this.processingBatch = true;
-      try {
-        while (!this.outstandingTransactions.isEmpty()) {
-          batch.push(await this.outstandingTransactions.dequeue());
-        }
-        const sentTransactions = await Promise.allSettled(batch.map(([pending]) => pending));
-        for (let i = 0; i < sentTransactions.length; i += 1) {
-          const sentTransaction = sentTransactions[i];
-          if (sentTransaction.status === promiseFulfilledStatus) {
-            try {
-              await this.checkTransaction(sentTransaction, batch[i][1]);
-            } catch {
-              // checkTransaction reports execution failures through events; nothing else to do here.
-            }
-          }
-        }
-      } catch {
-        // The queue was cancelled by `stop()` while draining it.
-      } finally {
-        this.handledSinceFinish += batch.length;
-        this.processingBatch = false;
-      }
-      if (this.generation !== generation) return;
-      this.maybeEmitExecutionFinish();
+      // Check transactions concurrently, so that one that never commits does not hold up the others. The number
+      // of transactions in flight is already limited by `AccountSequenceNumber`.
+      this.transactionsBeingChecked += 1;
+      const check = this.checkOutstandingTransaction(...outstanding).finally(() => {
+        checks.delete(check);
+        if (this.generation !== generation) return;
+        this.transactionsBeingChecked -= 1;
+        this.handledSinceFinish += 1;
+        this.maybeEmitExecutionFinish();
+      });
+      checks.add(check);
+    }
+    await Promise.all(checks);
+  }
+
+  /**
+   * Waits for one submission and, if it was accepted, for its execution. Never throws.
+   * @private
+   */
+  private async checkOutstandingTransaction(
+    pendingTransaction: Promise<PendingTransactionResponse>,
+    sequenceNumber: bigint,
+  ): Promise<void> {
+    const [sentTransaction] = await Promise.allSettled([pendingTransaction]);
+    if (sentTransaction.status !== promiseFulfilledStatus) {
+      // Already reported by `trackTransactionSubmission`.
+      return;
+    }
+    try {
+      await this.checkTransaction(sentTransaction, sequenceNumber);
+    } catch {
+      // checkTransaction reports execution failures through events; nothing else to do here.
     }
   }
 
@@ -599,6 +609,7 @@ export class TransactionWorker extends EventEmitter<TransactionWorkerEvents> {
     this.generation += 1;
     this.unsubmittedPayloads = 0;
     this.handledSinceFinish = 0;
+    this.transactionsBeingChecked = 0;
     this.taskQueue.cancel();
     this.transactionsQueue.cancel();
     this.outstandingTransactions.cancel();

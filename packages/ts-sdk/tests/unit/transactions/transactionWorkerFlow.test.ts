@@ -221,6 +221,35 @@ describe("TransactionWorker with a mocked node", () => {
     }
   });
 
+  it("one transaction that is slow to commit does not hold up the others", async () => {
+    const { mock } = mockNode();
+    const respond = mock.client.provider;
+    let firstHash: string | undefined;
+    let commitFirst = () => {};
+    const firstCommitted = new Promise<void>((resolve) => {
+      commitFirst = resolve;
+    });
+    mock.client.provider = async (request) => {
+      if (request.method === "GET" && request.url.includes("/transactions/")) {
+        firstHash ??= request.url.split("/").pop();
+        if (request.url.endsWith(firstHash!)) await firstCommitted;
+      }
+      return respond(request) as never;
+    };
+    const worker = newWorker(mock.config, Account.generate());
+    const events = collectEvents(worker);
+    await Promise.all([1, 2, 3].map((i) => worker.push(payload(i), options)));
+    worker.start();
+
+    await vi.waitFor(() => expect(events.executed).toHaveLength(2));
+    expect(events.executed).not.toContain(firstHash);
+    expect(events.finished).toHaveLength(0);
+
+    commitFirst();
+    await vi.waitFor(() => expect(events.finished).toHaveLength(1));
+    expect(events.executed).toHaveLength(3);
+  });
+
   it("stop() stops submitting and ends both loops", async () => {
     const { mock, submitted } = mockNode();
     const worker = newWorker(mock.config, Account.generate());
