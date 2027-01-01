@@ -159,6 +159,23 @@ describe("core/crypto/keyless — on-chain config and JWK fetch", () => {
     });
   });
 
+  it("fetchJWK fetches the JWKs again when the issuer rotated its keys after they were cached", async () => {
+    const mock = createMockClient({ network: Network.LOCAL });
+    mock.enqueue({ data: patchedJwksResponse("other.issuer") });
+    mock.setDefault({ data: patchedJwksResponse() });
+    await getKeylessJWKs({ aptosConfig: mock.config });
+
+    const find = (kid: string) => fetchJWK({ aptosConfig: mock.config, publicKey, kid });
+    expect((await find(keylessTestObject.jwk.kid)).kid).toBe(keylessTestObject.jwk.kid);
+    expect(mock.requests).toHaveLength(2);
+
+    // The new keys replaced the cached ones, and an unknown key id causes one more request, not a loop.
+    await find(keylessTestObject.jwk.kid);
+    expect(mock.requests).toHaveLength(2);
+    await expect(find("missing-kid")).rejects.toMatchObject({ type: KeylessErrorType.INVALID_JWT_JWK_NOT_FOUND });
+    expect(mock.requests).toHaveLength(3);
+  });
+
   it("fetchJWK wraps fullnode failures as FULL_NODE_JWKS_LOOKUP_ERROR", async () => {
     const mock = createMockClient({ network: Network.LOCAL });
     mock.enqueueError(new Error("network down"));

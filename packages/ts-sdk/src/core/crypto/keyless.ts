@@ -30,7 +30,7 @@ import {
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { u64ToNumberSafe } from "../../utils/helpers.js";
 import { getAptosFullNode } from "../../client/index.js";
-import { endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
+import { clearMemoizeEntry, endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
 import { AccountAddress, AccountAddressInput } from "../accountAddress.js";
 import { base64UrlEncode, base64UrlToBytes, nowInSeconds } from "../../utils/index.js";
 import { KeylessError, KeylessErrorType } from "../../errors/index.js";
@@ -540,30 +540,35 @@ export async function fetchJWK(args: {
   const keylessPubKey = publicKey instanceof KeylessPublicKey ? publicKey : publicKey.keylessPublicKey;
   const { iss } = keylessPubKey;
 
-  let allJWKs: Map<string, MoveJWK[]>;
   const jwkAddr = publicKey instanceof FederatedKeylessPublicKey ? publicKey.jwkAddress : undefined;
-  try {
-    allJWKs = await getKeylessJWKs({ aptosConfig, jwkAddr });
-  } catch (error) {
-    throw KeylessError.fromErrorType({
-      type: KeylessErrorType.FULL_NODE_JWKS_LOOKUP_ERROR,
-      error,
-      details: `Failed to fetch ${jwkAddr ? "Federated" : "Patched"}JWKs ${jwkAddr ? `for address ${jwkAddr}` : "0x1"}`,
-    });
+  const fetchJWKs = async (refreshCache: boolean) => {
+    try {
+      return await getKeylessJWKs({ aptosConfig, jwkAddr, refreshCache });
+    } catch (error) {
+      throw KeylessError.fromErrorType({
+        type: KeylessErrorType.FULL_NODE_JWKS_LOOKUP_ERROR,
+        error,
+        details: `Failed to fetch ${jwkAddr ? "Federated" : "Patched"}JWKs ${jwkAddr ? `for address ${jwkAddr}` : "0x1"}`,
+      });
+    }
+  };
+  // Find the corresponding JWK by `iss` and `kid`
+  const findJWK = (jwks: Map<string, MoveJWK[]>) => jwks.get(iss)?.find((key) => key.kid === kid);
+
+  let allJWKs = await fetchJWKs(false);
+  let jwk = findJWK(allJWKs);
+  if (jwk === undefined) {
+    // The issuer may have rotated its keys since the JWKs were cached.
+    allJWKs = await fetchJWKs(true);
+    jwk = findJWK(allJWKs);
   }
 
-  // Find the corresponding JWK set by `iss`
-  const jwksForIssuer = allJWKs.get(iss);
-
-  if (jwksForIssuer === undefined) {
+  if (!allJWKs.has(iss)) {
     throw KeylessError.fromErrorType({
       type: KeylessErrorType.INVALID_JWT_ISS_NOT_RECOGNIZED,
       details: `JWKs for issuer ${iss} not found.`,
     });
   }
-
-  // Find the corresponding JWK by `kid`
-  const jwk = jwksForIssuer.find((key) => key.kid === kid);
 
   if (jwk === undefined) {
     throw KeylessError.fromErrorType({
@@ -1620,6 +1625,7 @@ async function getGroth16VerificationKeyResource(args: {
  * @param args.jwkAddr - Optional. The address to fetch JWKs from (for federated keyless).
  * @param args.options - Optional. Ledger version options.
  * @param args.useCache - Optional. Whether to use cached JWKs. Defaults to true.
+ * @param args.refreshCache - Optional. Whether to replace the cached JWKs with newly fetched ones. Defaults to false.
  * @returns A map of issuer to JWK arrays.
  */
 export async function getKeylessJWKs(args: {
@@ -1627,8 +1633,9 @@ export async function getKeylessJWKs(args: {
   jwkAddr?: AccountAddressInput;
   options?: LedgerVersionArg;
   useCache?: boolean;
+  refreshCache?: boolean;
 }): Promise<Map<string, MoveJWK[]>> {
-  const { aptosConfig, jwkAddr, options, useCache = true } = args;
+  const { aptosConfig, jwkAddr, options, useCache = true, refreshCache = false } = args;
 
   // If caching is enabled and we have a ledger version, don't use cache
   // (specific ledger versions should always fetch fresh data)
@@ -1636,6 +1643,9 @@ export async function getKeylessJWKs(args: {
     // Key on the fullnode the JWKs are read from and the address they live at
     const addrString = jwkAddr ? AccountAddress.from(jwkAddr).toString() : "0x1";
     const cacheKey = endpointCacheKey("keyless-jwks", aptosConfig, [addrString]);
+    if (refreshCache) {
+      clearMemoizeEntry(cacheKey);
+    }
     return memoizeAsync(
       async () => fetchKeylessJWKsInternal({ aptosConfig, jwkAddr, options }),
       cacheKey,

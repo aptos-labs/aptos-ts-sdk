@@ -225,6 +225,17 @@ export function memoize<T>(func: (...args: any[]) => T, key: string, ttlMs?: num
 }
 
 /**
+ * Removes one entry from the cache, so that the next call with this key fetches a new value.
+ *
+ * @param key - The cache key passed to `memoizeAsync` or `memoize`.
+ * @group Implementation
+ * @category Utils
+ */
+export function clearMemoizeEntry(key: string): void {
+  cache.delete(key);
+}
+
+/**
  * Clears all entries from the memoization cache.
  * Useful for testing or when you need to force fresh data.
  * @group Implementation
