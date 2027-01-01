@@ -93,6 +93,16 @@ export function warnIfDevelopment(message: string): void {
 }
 
 /**
+ * Milliseconds from a clock that does not jump when the system time changes. Only differences are meaningful.
+ *
+ * @group Implementation
+ * @category Utils
+ */
+export function monotonicNowMs(): number {
+  return globalThis.performance?.now?.() ?? Date.now();
+}
+
+/**
  * Sleep for the specified amount of time in milliseconds.
  * This function can be used to introduce delays in asynchronous operations.
  *

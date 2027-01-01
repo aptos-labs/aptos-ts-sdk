@@ -27,8 +27,14 @@ import {
   CommittedTransactionResponse,
   Block,
 } from "../types/index.js";
-import { DEFAULT_INDEXER_SYNC_TIMEOUT_SEC, DEFAULT_TXN_TIMEOUT_SEC, ProcessorType } from "../utils/const.js";
-import { sleep } from "../utils/helpers.js";
+import {
+  AptosApiType,
+  DEFAULT_INDEXER_SYNC_TIMEOUT_SEC,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  DEFAULT_TXN_TIMEOUT_SEC,
+  ProcessorType,
+} from "../utils/const.js";
+import { getErrorMessage, monotonicNowMs, sleep } from "../utils/helpers.js";
 import { endpointCacheKey, memoizeAsync } from "../utils/memoize.js";
 import { getIndexerLastSuccessVersion, getProcessorStatus } from "./general.js";
 import { getTableItemsData, getTableItemsMetadata } from "./table.js";
@@ -162,24 +168,50 @@ export async function isTransactionPending(args: {
  * @param args - The arguments for the function.
  * @param args.aptosConfig - The configuration settings for the Aptos client.
  * @param args.transactionHash - The hash of the transaction to wait for.
+ * @param args.overrides - Optional client settings for this request, e.g. `requestTimeoutMs`.
  * @group Implementation
  */
 export async function longWaitForTransaction(args: {
   aptosConfig: AptosConfig;
   transactionHash: HexInput;
+  overrides?: ClientConfig;
 }): Promise<TransactionResponse> {
-  const { aptosConfig, transactionHash } = args;
+  const { aptosConfig, transactionHash, overrides } = args;
   const { data } = await getAptosFullNode<{}, TransactionResponse>({
     aptosConfig,
     path: `transactions/wait_by_hash/${transactionHash}`,
     originMethod: "longWaitForTransaction",
+    overrides,
   });
   return data;
+}
+
+/** First delay between polls in `waitForTransaction`; each delay is 1.5 times the one before. */
+const WAIT_INITIAL_BACKOFF_MS = 200;
+const WAIT_BACKOFF_MULTIPLIER = 1.5;
+const WAIT_MAX_BACKOFF_MS = 2000;
+
+/** How long `waitForTransaction`'s last lookup, which starts at the deadline, may take. */
+const WAIT_FINAL_POLL_TIMEOUT_MS = 2000;
+
+/**
+ * Whether a failed transaction lookup is worth repeating: the transaction is not known yet (404), the node is slow,
+ * overloaded or failing (408, 429, 5xx), or no response arrived at all. Other 4xx responses will not change.
+ */
+export function isRetryableLookupError(error: unknown): boolean {
+  if (!(error instanceof AptosApiError)) return true;
+  const { status } = error;
+  return status === 404 || status === 408 || status === 429 || status < 400 || status >= 500;
 }
 
 /**
  * Waits for a transaction to be confirmed on the blockchain and handles potential errors during the process.
  * This function allows you to monitor the status of a transaction until it is either confirmed or fails.
+ *
+ * Lookups that fail because of the network, a 404, 408, 429 or 5xx response are repeated until the timeout. The
+ * timeout also bounds each request and delay, and the transaction is looked up one last time when it expires (that
+ * lookup may take up to 2 more seconds). A timeout does not mean that the transaction failed: until its expiration
+ * timestamp passes it can still be committed.
  *
  * @param args - The arguments for waiting for a transaction.
  * @param args.aptosConfig - The configuration settings for Aptos.
@@ -189,6 +221,7 @@ export async function longWaitForTransaction(args: {
  * @param args.options.checkSuccess - A flag indicating whether to check the success status of the transaction. Defaults to true.
  * @returns A promise that resolves to the transaction response once the transaction is confirmed.
  * @throws WaitForTransactionError if the transaction times out or remains pending.
+ * @throws AptosApiError if a lookup is rejected, or if every lookup failed until the timeout (e.g. 404).
  * @throws FailedTransactionError if the transaction fails.
  * @group Implementation
  */
@@ -201,12 +234,17 @@ export async function waitForTransaction(args: {
   const timeoutSecs = options?.timeoutSecs ?? DEFAULT_TXN_TIMEOUT_SEC;
   const checkSuccess = options?.checkSuccess ?? true;
 
+  // Throws if no fullnode URL is configured, which must not be mistaken for a network error and retried.
+  aptosConfig.getRequestUrl(AptosApiType.FULLNODE);
+
+  const deadline = monotonicNowMs() + timeoutSecs * 1000;
+  const remainingMs = () => Math.ceil(deadline - monotonicNowMs());
+  const configuredTimeoutMs = aptosConfig.clientConfig?.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+
   let isPending = true;
-  let timeElapsed = 0;
   let lastTxn: TransactionResponse | undefined;
-  let lastError: AptosApiError | undefined;
-  let backoffIntervalMs = 200;
-  const backoffMultiplier = 1.5;
+  let lastError: unknown;
+  let backoffIntervalMs = WAIT_INITIAL_BACKOFF_MS;
 
   // A response is "settled" when the fullnode has populated the execution result.
   // There is a window where `type` flips to a committed variant (e.g. User) before
@@ -218,84 +256,71 @@ export async function waitForTransaction(args: {
     return (txn as { success?: boolean }).success === undefined;
   }
 
-  /**
-   * Handles API errors by throwing the last error or a timeout error for a failed transaction.
-   *
-   * @param e - The error object that occurred during the API call.
-   * @throws {Error} Throws the last error if it exists; otherwise, throws a WaitForTransactionError indicating a timeout.
-   * @group Implementation
-   */
-  function handleAPIError(e: any) {
-    // In short, this means we will retry if it was an AptosApiError and the code was 404 or 5xx.
-    const isAptosApiError = e instanceof AptosApiError;
-    if (!isAptosApiError) {
-      throw e; // This would be unexpected
+  /** Looks the transaction up once, recording the result. Only rethrows errors that retrying cannot fix. */
+  async function poll(lookup: typeof getTransactionByHash, requestTimeoutMs: number): Promise<void> {
+    try {
+      lastTxn = await lookup({ aptosConfig, transactionHash, overrides: { requestTimeoutMs } });
+      lastError = undefined;
+      isPending = isUnsettled(lastTxn);
+    } catch (e) {
+      if (!isRetryableLookupError(e)) {
+        throw e;
+      }
+      lastError = e;
     }
-    lastError = e;
-    const isRequestError = e.status !== 404 && e.status >= 400 && e.status < 500;
-    if (isRequestError) {
-      throw e;
-    }
+  }
+
+  /** Looks the transaction up by hash, for at most the time left. Returns whether this was the final lookup. */
+  async function pollByHash(): Promise<boolean> {
+    const remaining = remainingMs();
+    const isFinal = remaining <= 0;
+    const limitMs = isFinal ? WAIT_FINAL_POLL_TIMEOUT_MS : remaining;
+    // A configured timeout of 0 means "no timeout", but the deadline still applies.
+    await poll(getTransactionByHash, configuredTimeoutMs === 0 ? limitMs : Math.min(configuredTimeoutMs, limitMs));
+    return isFinal;
   }
 
   // check to see if the txn is already on the blockchain
-  try {
-    lastTxn = await getTransactionByHash({ aptosConfig, transactionHash });
-    isPending = isUnsettled(lastTxn);
-  } catch (e) {
-    handleAPIError(e);
-  }
+  let isDone = await pollByHash();
 
   // If the transaction is pending, we do a long wait once to avoid polling
-  if (isPending) {
-    const startTime = Date.now();
-    try {
-      lastTxn = await longWaitForTransaction({ aptosConfig, transactionHash });
-      isPending = isUnsettled(lastTxn);
-    } catch (e) {
-      handleAPIError(e);
+  if (isPending && !isDone) {
+    const remaining = remainingMs();
+    if (remaining > 0) {
+      // The node holds this request open on purpose, so only the deadline limits it.
+      await poll(longWaitForTransaction, remaining);
     }
-    timeElapsed = (Date.now() - startTime) / 1000;
   }
 
   // Now we do polling to see if the transaction is still pending
-  while (isPending) {
-    if (timeElapsed >= timeoutSecs) {
-      break;
+  while (isPending && !isDone) {
+    isDone = await pollByHash();
+    if (isPending && !isDone) {
+      await sleep(Math.max(0, Math.min(backoffIntervalMs, remainingMs())));
+      backoffIntervalMs = Math.min(backoffIntervalMs * WAIT_BACKOFF_MULTIPLIER, WAIT_MAX_BACKOFF_MS);
     }
-    try {
-      lastTxn = await getTransactionByHash({ aptosConfig, transactionHash });
-
-      isPending = isUnsettled(lastTxn);
-
-      if (!isPending) {
-        break;
-      }
-    } catch (e) {
-      handleAPIError(e);
-    }
-
-    await sleep(backoffIntervalMs);
-    timeElapsed += backoffIntervalMs / 1000; // Convert to seconds
-    backoffIntervalMs *= backoffMultiplier;
   }
 
-  // There is a chance that lastTxn is still undefined. Let's throw the last error otherwise a WaitForTransactionError
+  const lastErrorText = lastError === undefined ? "" : `. Last error: ${getErrorMessage(lastError)}`;
+
+  // There is a chance that lastTxn is still undefined. Let's throw the last API error otherwise a WaitForTransactionError
   if (lastTxn === undefined) {
-    if (lastError) {
+    if (lastError instanceof AptosApiError) {
       throw lastError;
     } else {
       throw new WaitForTransactionError(
-        `Fetching transaction ${transactionHash} failed and timed out after ${timeoutSecs} seconds`,
+        `Fetching transaction ${transactionHash} failed and timed out after ${timeoutSecs} seconds${lastErrorText}`,
         lastTxn,
+        lastError,
       );
     }
   }
 
   if (lastTxn.type === TransactionResponseType.Pending) {
     throw new WaitForTransactionError(
-      `Transaction ${transactionHash} timed out in pending state after ${timeoutSecs} seconds`,
+      `Transaction ${transactionHash} timed out in pending state after ${timeoutSecs} seconds${lastErrorText}`,
       lastTxn,
+      lastError,
     );
   }
   // If we exited the loop with a committed-shaped response that hasn't been
@@ -303,8 +328,9 @@ export async function waitForTransaction(args: {
   // indexer-lag race — surface it as a timeout, not as a failed transaction.
   if ((lastTxn as { success?: boolean }).success === undefined) {
     throw new WaitForTransactionError(
-      `Transaction ${transactionHash} did not finish indexing within ${timeoutSecs} seconds`,
+      `Transaction ${transactionHash} did not finish indexing within ${timeoutSecs} seconds${lastErrorText}`,
       lastTxn,
+      lastError,
     );
   }
   if (!checkSuccess) {
@@ -383,16 +409,21 @@ export async function waitForIndexer(args: {
 export class WaitForTransactionError extends Error {
   public readonly lastSubmittedTransaction: TransactionResponse | undefined;
 
+  /** The error of the most recent lookup, if it failed. */
+  public readonly lastError: unknown;
+
   /**
    * Constructs an instance of the class with a specified message and transaction response.
    *
    * @param message - The message associated with the transaction.
    * @param lastSubmittedTransaction - The transaction response object containing details about the transaction.
+   * @param lastError - The error of the most recent lookup, if it failed.
    * @group Implementation
    */
-  constructor(message: string, lastSubmittedTransaction: TransactionResponse | undefined) {
+  constructor(message: string, lastSubmittedTransaction: TransactionResponse | undefined, lastError?: unknown) {
     super(message);
     this.lastSubmittedTransaction = lastSubmittedTransaction;
+    this.lastError = lastError;
   }
 }
 

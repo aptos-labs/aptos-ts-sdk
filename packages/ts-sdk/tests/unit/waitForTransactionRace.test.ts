@@ -143,12 +143,26 @@ describe("waitForTransaction — indexer-lag race (Bug 1)", () => {
     expect((res as { success: boolean }).success).toBe(false);
   });
 
-  test("rethrows non-AptosApiError from the initial fetch immediately", async () => {
-    mockedFetch.mockRejectedValueOnce(new TypeError("network down"));
+  test("retries after a network error on the initial fetch", async () => {
+    mockedFetch
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValueOnce({ data: settledTxn() } as any);
 
-    await expect(waitForTransaction({ aptosConfig, transactionHash, options: { timeoutSecs: 5 } })).rejects.toThrow(
-      /network down/,
+    const res = await waitForTransaction({ aptosConfig, transactionHash, options: { timeoutSecs: 5 } });
+    expect((res as { success: boolean }).success).toBe(true);
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("reports the last network error if every fetch fails until the timeout", async () => {
+    const networkError = new TypeError("network down");
+    mockedFetch.mockRejectedValue(networkError);
+
+    const err = await waitForTransaction({ aptosConfig, transactionHash, options: { timeoutSecs: 0.2 } }).catch(
+      (e) => e,
     );
+    expect(err).toBeInstanceOf(WaitForTransactionError);
+    expect(err.message).toMatch(/0xabc.*network down/);
+    expect(err.lastError).toBe(networkError);
   });
 
   test("rethrows 4xx AptosApiError without polling", async () => {
