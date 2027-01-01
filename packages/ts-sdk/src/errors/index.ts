@@ -400,6 +400,12 @@ export class AptosApiError extends Error {
   readonly request: AptosRequest;
 
   /**
+   * Set when submitting a transaction failed with a response that does not tell whether the node accepted it
+   * (408 or 5xx). The transaction may still be committed: look this hash up before building a replacement.
+   */
+  transactionHash?: string;
+
+  /**
    * Constructs an instance of AptosApiError with relevant error details.
    *
    * @param opts - The options for creating the AptosApiError.
@@ -436,6 +442,24 @@ export class RequestTimeoutError extends Error {
     this.name = "RequestTimeoutError";
     this.url = url;
     this.timeoutMs = timeoutMs;
+  }
+}
+
+/**
+ * Thrown when a transaction was sent but no response arrived (network error or timeout) and the node did not report
+ * the transaction when asked for it afterwards. The transaction may still be committed until it expires: look up
+ * `transactionHash` before building a replacement. The original error is the `cause`.
+ */
+export class AmbiguousSubmissionError extends Error {
+  readonly transactionHash: string;
+
+  constructor(transactionHash: string, cause: unknown) {
+    super(
+      `Submitting transaction ${transactionHash} failed without a response, so it may still be committed: ${getErrorMessage(cause)}`,
+      { cause },
+    );
+    this.name = "AmbiguousSubmissionError";
+    this.transactionHash = transactionHash;
   }
 }
 

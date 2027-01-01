@@ -1040,8 +1040,17 @@ const TRANSACTION_PREFIX = hashValues(["APTOS::Transaction"]);
  * @category Transactions
  */
 export function generateUserTransactionHash(args: InputSubmitTransactionData): string {
-  const signedTransaction = generateSignedTransaction(args);
+  return hashSignedTransaction(generateSignedTransaction(args));
+}
 
+/**
+ * Computes the hash of a user transaction from its BCS serialized signed transaction.
+ *
+ * @param signedTransaction - The bytes returned by `generateSignedTransaction`.
+ * @group Implementation
+ * @category Transactions
+ */
+export function hashSignedTransaction(signedTransaction: Uint8Array): string {
   // Transaction signature is defined as, the domain separated prefix based on struct (Transaction)
   // Then followed by the type of the transaction for the enum, UserTransaction is 0
   // Then followed by BCS encoded bytes of the signed transaction

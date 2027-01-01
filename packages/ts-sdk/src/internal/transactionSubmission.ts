@@ -18,6 +18,7 @@ import {
   generateTransactionPayload,
   generateSignedTransactionForSimulation,
   generateSignedTransaction,
+  hashSignedTransaction,
 } from "../transactions/transactionBuilder/transactionBuilder.js";
 import {
   InputGenerateTransactionData,
@@ -38,7 +39,12 @@ import {
   MimeType,
   HexInput,
   AnyPublicKeyVariant,
+  TransactionResponseType,
 } from "../types/index.js";
+import { AptosApiError, AmbiguousSubmissionError } from "../errors/index.js";
+import { AptosApiType } from "../utils/const.js";
+import { sleep } from "../utils/helpers.js";
+import { getTransactionByHash } from "./transaction.js";
 import { SignedTransaction, TypeTagVector, generateSigningMessageForTransaction } from "../transactions/index.js";
 import { SimpleTransaction } from "../transactions/instances/simpleTransaction.js";
 import { MultiAgentTransaction } from "../transactions/instances/multiAgentTransaction.js";
@@ -357,6 +363,54 @@ export async function simulateTransaction(
   return data;
 }
 
+/** Delays before each lookup of a transaction whose submission had an unknown outcome. */
+const SUBMISSION_LOOKUP_DELAYS_MS = [0, 500, 1000];
+const SUBMISSION_LOOKUP_TIMEOUT_MS = 5000;
+
+/**
+ * Whether the node may have accepted the transaction although the submission failed: no usable response arrived
+ * (network error, timeout), or the response says nothing definite about the transaction (408, 5xx).
+ */
+function isAmbiguousSubmissionError(error: unknown): boolean {
+  return !(error instanceof AptosApiError) || error.status === 408 || error.status >= 500;
+}
+
+/** Looks up a transaction whose submission had an unknown outcome. Returns `undefined` if the node does not know it. */
+async function findSubmittedTransaction(
+  aptosConfig: AptosConfig,
+  transactionHash: string,
+): Promise<PendingTransactionResponse | undefined> {
+  for (const delayMs of SUBMISSION_LOOKUP_DELAYS_MS) {
+    if (delayMs > 0) await sleep(delayMs);
+    try {
+      const transaction = await getTransactionByHash({
+        aptosConfig,
+        transactionHash,
+        overrides: { requestTimeoutMs: SUBMISSION_LOOKUP_TIMEOUT_MS },
+      });
+      if (transaction?.hash !== transactionHash) continue;
+      if (transaction.type === TransactionResponseType.Pending) return transaction;
+      if (transaction.type === TransactionResponseType.User) {
+        // Already committed. Report it the way a successful submission would have been.
+        return {
+          type: TransactionResponseType.Pending,
+          hash: transaction.hash,
+          sender: transaction.sender,
+          sequence_number: transaction.sequence_number,
+          max_gas_amount: transaction.max_gas_amount,
+          gas_unit_price: transaction.gas_unit_price,
+          expiration_timestamp_secs: transaction.expiration_timestamp_secs,
+          payload: transaction.payload,
+          signature: transaction.signature,
+        };
+      }
+    } catch {
+      // Not found, or the node is still unreachable.
+    }
+  }
+  return undefined;
+}
+
 /**
  * Submit a transaction to the Aptos blockchain.
  *
@@ -380,6 +434,8 @@ export async function submitTransaction(
   if (maybeTransactionSubmitter) {
     return maybeTransactionSubmitter.submitTransaction(args);
   }
+  // Throws if no fullnode URL is configured, which must not be mistaken for a submission with an unknown outcome.
+  aptosConfig.getRequestUrl(AptosApiType.FULLNODE);
   const signedTransaction = generateSignedTransaction({ ...args });
   try {
     const { data } = await postAptosFullNode<Uint8Array, PendingTransactionResponse>({
@@ -391,6 +447,18 @@ export async function submitTransaction(
     });
     return data;
   } catch (e) {
+    if (isAmbiguousSubmissionError(e)) {
+      const transactionHash = hashSignedTransaction(signedTransaction);
+      const submitted = await findSubmittedTransaction(aptosConfig, transactionHash);
+      if (submitted !== undefined) {
+        return submitted;
+      }
+      if (e instanceof AptosApiError) {
+        e.transactionHash = transactionHash;
+      } else {
+        throw new AmbiguousSubmissionError(transactionHash, e);
+      }
+    }
     // Best-effort diagnostic: if this was a keyless submission, refresh the
     // JWK so the next attempt can succeed. Any failure here (deserialization,
     // unregistered variant, network error while fetching JWKs, etc.) must

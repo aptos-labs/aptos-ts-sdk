@@ -14,6 +14,7 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 - Update `projects/gas-station` to `@aptos-labs/ts-sdk@^8.1.0` and register `@aptos-labs/ts-sdk/ml-dsa-44` and `@aptos-labs/ts-sdk/slh-dsa-sha2-128s` so the demo sponsor server deserializes post-quantum authenticators.
 - Requests now time out after 60 seconds by default with a `RequestTimeoutError`, on every runtime and with custom clients. Previously a node that accepted a connection but never answered blocked the caller forever. Set `clientConfig.requestTimeoutMs` to change the limit, or to `0` to disable it.
 - `waitForTransaction` now retries network errors, timeouts, 408 and 429 responses until `timeoutSecs`, as it already did for 404 and 5xx. `WaitForTransactionError` has the last lookup error as `lastError` and in its message.
+- After a submission with an unknown outcome (network error, timeout, 408 or 5xx), `submitTransaction` now looks the transaction up by its locally computed hash. If the node has it, it is returned as if the submission had succeeded. Otherwise network errors and timeouts are thrown as an `AmbiguousSubmissionError` with the `transactionHash` (the original error is its `cause`), and an `AptosApiError` has the hash as `transactionHash`. Transactions are still never submitted twice.
 
 ## Fixed
 
