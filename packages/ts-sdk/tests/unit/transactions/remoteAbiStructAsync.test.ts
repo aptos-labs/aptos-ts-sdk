@@ -25,6 +25,7 @@ import {
 } from "../../../src/index.js";
 import type { MoveModule, MoveStruct } from "../../../src/types/index.js";
 import { clearMemoizeCache } from "../../../src/utils/memoize.js";
+import { fetchModuleAbiWithStructs } from "../../../src/transactions/transactionBuilder/remoteAbi.js";
 import { createMockClient } from "../../helpers/mockClient.js";
 
 function syncConvert(arg: any, type: string, moduleAbi?: MoveModule, options?: { allowUnknownStructs?: boolean }) {
@@ -142,9 +143,10 @@ describe("remoteAbi parseArgAsync struct/enum network encoding", () => {
         is_enum: true,
         abilities: [],
         generic_type_params: [],
-        fields: [
-          { name: "Red", type: "u8" },
-          { name: "Green", type: "u8" },
+        fields: [],
+        variants: [
+          { name: "Red", fields: [{ name: "value", type: "u8" }] },
+          { name: "Green", fields: [] },
         ],
       },
     ] as MoveStruct[],
@@ -159,6 +161,55 @@ describe("remoteAbi parseArgAsync struct/enum network encoding", () => {
     mock.setDefault({ status: 200, statusText: "OK", data: { bytecode: "0x00", abi: STRUCT_MODULE } });
     return mock;
   }
+
+  it("preloads struct modules referenced only by enum variant fields", async () => {
+    const mock = createMockClient();
+    const enumModule: MoveModule = {
+      address: "0x5",
+      name: "shapes",
+      friends: [],
+      exposed_functions: [],
+      structs: [
+        {
+          name: "PayloadChoice",
+          is_native: false,
+          is_event: false,
+          is_enum: true,
+          abilities: [],
+          generic_type_params: [],
+          fields: [],
+          variants: [{ name: "Payload", fields: [{ name: "value", type: "0x6::payload::Data" }] }],
+        },
+      ],
+    };
+    const payloadModule: MoveModule = {
+      address: "0x6",
+      name: "payload",
+      friends: [],
+      exposed_functions: [],
+      structs: [
+        {
+          name: "Data",
+          is_native: false,
+          is_event: false,
+          is_enum: false,
+          abilities: [],
+          generic_type_params: [],
+          fields: [{ name: "value", type: "u8" }],
+        },
+      ],
+    };
+    mock.setResponder((request) => ({
+      data: {
+        bytecode: "0x00",
+        abi: request.url.includes("/0x6/") ? payloadModule : enumModule,
+      },
+    }));
+
+    const bundle = await fetchModuleAbiWithStructs("0x5", "shapes", mock.config);
+    expect(bundle.referencedStructModules.get("0x6::payload")).toEqual(payloadModule);
+    expect(mock.requests).toHaveLength(2);
+  });
 
   it("encodes a custom struct object by fetching its ABI", async () => {
     const mock = mockWithModule();
@@ -176,7 +227,7 @@ describe("remoteAbi parseArgAsync struct/enum network encoding", () => {
   it("encodes a custom enum variant by fetching its ABI", async () => {
     const mock = mockWithModule();
     const result = await checkOrConvertArgumentWithABI(
-      { Red: {} },
+      { Red: { value: 1 } },
       parseTypeTag("0x5::shapes::Color"),
       0,
       [],

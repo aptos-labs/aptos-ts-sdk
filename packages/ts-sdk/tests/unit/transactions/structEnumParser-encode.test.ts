@@ -79,18 +79,73 @@ function buildModule(): MoveModuleBytecode {
         ]),
         struct("OutOfBounds", [{ name: "value", type: "T5" }], { generic_type_params: [{ constraints: [] }] }),
         struct("NativeThing", [], { is_native: true }),
-        // Enums (variants are encoded in the `fields` array)
-        struct(
-          "Color",
-          [
-            { name: "Red", type: "u8" },
-            { name: "Green", type: "u8" },
-            { name: "Blue", type: "u8" },
+        // Aptos node enum ABI shape: fields is empty and variants carry ordered payload fields.
+        struct("Color", [], {
+          is_enum: true,
+          variants: [
+            { name: "Red", fields: [] },
+            { name: "Green", fields: [] },
+            { name: "Blue", fields: [] },
           ],
-          { is_enum: true },
-        ),
-        struct("MaybeNum", [{ name: "Just", type: "u64" }], { is_enum: true }),
-        struct("PairHolder", [{ name: "Pair", type: "u64" }], { is_enum: true }),
+        }),
+        struct("MaybeNum", [], {
+          is_enum: true,
+          generic_type_params: [{ constraints: [] }],
+          variants: [
+            { name: "Just", fields: [{ name: "value", type: "T0" }] },
+            { name: "Nothing", fields: [] },
+          ],
+        }),
+        struct("PairHolder", [], {
+          is_enum: true,
+          variants: [
+            {
+              name: "Pair",
+              fields: [
+                { name: "left", type: "u8" },
+                { name: "right", type: "u64" },
+              ],
+            },
+          ],
+        }),
+        struct("Ordering", [], {
+          is_enum: true,
+          variants: [
+            { name: "Less", fields: [] },
+            { name: "Equal", fields: [] },
+            { name: "Greater", fields: [] },
+          ],
+        }),
+        struct("TupleLike", [], {
+          is_enum: true,
+          variants: [
+            {
+              name: "Tuple",
+              fields: [
+                { name: "_0", type: "u8" },
+                { name: "_1", type: "u64" },
+              ],
+            },
+          ],
+        }),
+        struct("GenericPair", [], {
+          is_enum: true,
+          generic_type_params: [{ constraints: [] }, { constraints: [] }],
+          variants: [
+            {
+              name: "Choose",
+              fields: [
+                { name: "small", type: "T0" },
+                { name: "large", type: "T1" },
+              ],
+            },
+          ],
+        }),
+        struct("Nested", [
+          { name: "color", type: `${MODULE_ID}::Color` },
+          { name: "colors", type: `vector<${MODULE_ID}::Color>` },
+          { name: "option", type: "0x1::option::Option<u64>" },
+        ]),
         struct("WrappedString", [{ name: "inner", type: "0x1::string::String" }]),
       ],
     },
@@ -225,9 +280,9 @@ describe("StructEnumArgumentParser - enums", () => {
     expect(blue.bcsToBytes()).toEqual(expectBlue.toUint8Array());
   });
 
-  it("encodes a single-object-field variant", async () => {
+  it("encodes a single named field variant and applies generic substitution", async () => {
     const parser = makeParser();
-    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::MaybeNum`), { Just: { "0": "100" } });
+    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::MaybeNum<u64>`), { Just: { value: "100" } });
     const expected = new Serializer();
     expected.serializeU32AsUleb128(0);
     expected.serializeFixedBytes(new U64(100n).bcsToBytes());
@@ -236,7 +291,7 @@ describe("StructEnumArgumentParser - enums", () => {
 
   it("encodes a single non-object value variant", async () => {
     const parser = makeParser();
-    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::MaybeNum`), { Just: "55" });
+    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::MaybeNum<u64>`), { Just: "55" });
     const expected = new Serializer();
     expected.serializeU32AsUleb128(0);
     expected.serializeFixedBytes(new U64(55n).bcsToBytes());
@@ -245,19 +300,80 @@ describe("StructEnumArgumentParser - enums", () => {
 
   it("encodes a multi-field variant with sequential numeric keys", async () => {
     const parser = makeParser();
-    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { "0": "1", "1": "2" } });
-    const expected = new Serializer();
-    expected.serializeU32AsUleb128(0);
-    expected.serializeFixedBytes(new U64(1n).bcsToBytes());
-    expected.serializeFixedBytes(new U64(2n).bcsToBytes());
-    expect(result.bcsToBytes()).toEqual(expected.toUint8Array());
+    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { "1": "258", "0": "7" } });
+    // Independent BCS vector: enum tag 0, u8(7), u64(258 little-endian).
+    const expected = new Uint8Array([0, 7, 2, 1, 0, 0, 0, 0, 0, 0]);
+    expect(result.bcsToBytes()).toEqual(expected);
+    expect(Array.from(result.bcsToBytes(), (byte) => byte.toString(16).padStart(2, "0")).join("")).toBe(
+      "00070201000000000000",
+    );
+  });
+
+  it("matches the Core Ordering and tuple-field ABI layouts", async () => {
+    const parser = makeParser();
+    const equal = await parser.encodeEnumArgument(tag(`${MODULE_ID}::Ordering`), { Equal: {} });
+    expect(equal.bcsToBytes()).toEqual(new Uint8Array([1]));
+
+    // Tuple-shaped variant ABI field names are `_0` / `_1`, but wire order is ABI order.
+    const tuple = await parser.encodeEnumArgument(tag(`${MODULE_ID}::TupleLike`), { Tuple: { _1: "258", _0: 7 } });
+    expect(tuple.bcsToBytes()).toEqual(new Uint8Array([0, 7, 2, 1, 0, 0, 0, 0, 0, 0]));
+  });
+
+  it("encodes named fields in ABI declaration order and nested enum fields", async () => {
+    const parser = makeParser();
+    const named = await parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { right: "258", left: 7 } });
+    expect(named.bcsToBytes()).toEqual(new Uint8Array([0, 7, 2, 1, 0, 0, 0, 0, 0, 0]));
+
+    const nested = await parser.encodeStructArgument(tag(`${MODULE_ID}::Nested`), {
+      color: { Blue: {} },
+      colors: [{ Red: {} }, { Green: {} }],
+      option: { Some: "9" },
+    });
+    expect(nested.bcsToBytes()).toEqual(new Uint8Array([2, 2, 0, 1, 1, 9, 0, 0, 0, 0, 0, 0, 0]));
+    await expect(
+      parser.encodeStructArgument(tag(`${MODULE_ID}::Nested`), {
+        color: { Blue: {} },
+        colors: [{ Red: { wrong: 1 } }],
+        option: [],
+      }),
+    ).rejects.toThrow("has no fields");
+  });
+
+  it("encodes heterogeneous generic enum payload fields with separate substitutions", async () => {
+    const parser = makeParser();
+    const result = await parser.encodeEnumArgument(tag(`${MODULE_ID}::GenericPair<u8, u64>`), {
+      Choose: { large: "258", small: 7 },
+    });
+    expect(result.bcsToBytes()).toEqual(new Uint8Array([0, 7, 2, 1, 0, 0, 0, 0, 0, 0]));
   });
 
   it("rejects multi-field variants with non-sequential keys", async () => {
     const parser = makeParser();
     await expect(
       parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { "0": "1", "2": "2" } }),
-    ).rejects.toThrow('Expected key "1" at position 1, got "2"');
+    ).rejects.toThrow("numeric fields must be contiguous from");
+  });
+
+  it("rejects missing, extra, mixed, undefined, and malformed payload fields", async () => {
+    const parser = makeParser();
+    await expect(parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { left: 1 } })).rejects.toThrow(
+      "expects 2 field(s), got 1",
+    );
+    await expect(
+      parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { left: 1, right: "2", extra: true } }),
+    ).rejects.toThrow("Unknown field 'extra'");
+    await expect(
+      parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { left: 1, "1": "2" } }),
+    ).rejects.toThrow("cannot mix named and numeric keys");
+    await expect(
+      parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: { left: 1, right: undefined } }),
+    ).rejects.toThrow("cannot be undefined");
+    await expect(parser.encodeEnumArgument(tag(`${MODULE_ID}::PairHolder`), { Pair: null })).rejects.toThrow(
+      "expects 2 field(s) as an object",
+    );
+    await expect(parser.encodeEnumArgument(tag(`${MODULE_ID}::Color`), { Red: { unexpected: true } })).rejects.toThrow(
+      "has no fields",
+    );
   });
 
   it("rejects non-object enum values and multi-variant objects", async () => {
@@ -283,6 +399,72 @@ describe("StructEnumArgumentParser - enums", () => {
     );
   });
 
+  it("rejects missing enum metadata and mismatched generic arity", async () => {
+    const parser = new StructEnumArgumentParser(createMockClient().config);
+    parser.preloadModules(
+      new Map([
+        [
+          MODULE_ID,
+          {
+            bytecode: "0x00",
+            abi: {
+              address: MODULE_ADDR,
+              name: MODULE_NAME,
+              friends: [],
+              exposed_functions: [],
+              structs: [
+                struct("MissingVariants", [], { is_enum: true }),
+                struct("MaybeNum", [], {
+                  is_enum: true,
+                  generic_type_params: [{ constraints: [] }],
+                  variants: [{ name: "Just", fields: [{ name: "value", type: "T0" }] }],
+                }),
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+    await expect(parser.encodeEnumArgument(tag(`${MODULE_ID}::MissingVariants`), { A: {} })).rejects.toThrow(
+      "no variant metadata",
+    );
+    await expect(parser.encodeEnumArgument(tag(`${MODULE_ID}::MaybeNum`), { Just: "1" })).rejects.toThrow(
+      "expects 1 type argument(s), got 0",
+    );
+  });
+
+  it("uses ULEB128 for variant indexes beyond one byte", async () => {
+    const variants = Array.from({ length: 131 }, (_, index) => ({ name: `V${index}`, fields: [] }));
+    const parser = new StructEnumArgumentParser(createMockClient().config);
+    parser.preloadModules(
+      new Map([
+        [
+          MODULE_ID,
+          {
+            bytecode: "0x00",
+            abi: {
+              address: MODULE_ADDR,
+              name: MODULE_NAME,
+              friends: [],
+              exposed_functions: [],
+              structs: [struct("LargeEnum", [], { is_enum: true, variants })],
+            },
+          },
+        ],
+      ]),
+    );
+    expect((await parser.encodeEnumArgument(tag(`${MODULE_ID}::LargeEnum`), { V130: {} })).bcsToBytes()).toEqual(
+      new Uint8Array([130, 1]),
+    );
+  });
+
+  it("does not select inherited variant properties", async () => {
+    const value = Object.create({ Red: {} }) as Record<string, unknown>;
+    await expect(makeParser().encodeEnumArgument(tag(`${MODULE_ID}::Color`), value)).rejects.toThrow(
+      "exactly one variant, got 0",
+    );
+  });
+
   it("enforces the maximum nesting depth for enums", async () => {
     const parser = makeParser();
     await expect(parser.encodeEnumArgument(tag(`${MODULE_ID}::Color`), { Red: {} }, 8)).rejects.toThrow(
@@ -303,6 +485,12 @@ describe("StructEnumArgumentParser - Option special-casing", () => {
     // Some with a direct (non-{0:...}) value
     const someDirect = await parser.encodeEnumArgument(tag("0x1::option::Option<u64>"), { Some: "9" });
     expect(someDirect.bcsToBytes()).toEqual(new MoveOption(new U64(9n)).bcsToBytes());
+  });
+
+  it("preserves Option's enumerable-key lookup for metadata-bearing values", async () => {
+    const value = Object.defineProperty({ Some: "9", [Symbol("metadata")]: true }, "metadata", { value: true });
+    const result = await makeParser().encodeEnumArgument(tag("0x1::option::Option<u64>"), value);
+    expect(result.bcsToBytes()).toEqual(new Uint8Array([1, 9, 0, 0, 0, 0, 0, 0, 0]));
   });
 
   it("throws on an unknown Option variant and on a missing type parameter", async () => {
