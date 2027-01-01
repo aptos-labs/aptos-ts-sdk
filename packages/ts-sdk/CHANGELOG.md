@@ -25,6 +25,8 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 - `waitForIndexer` no longer throws a `TypeError` while the requested processor has no status row yet; it keeps waiting.
 - Encode enum arguments with the `variants` that fullnodes return in module ABIs, so that every variant is found and each field is encoded with its own type. Previously all enums on a real network were rejected with "Variant not found". ABIs that list variants in `fields` are still accepted.
 - Fetch the keyless JWKs once more when the cached ones do not contain the token's issuer or key, so that sign-in works right after an issuer rotates its keys instead of failing until the cache expires.
+- Read ANS expiration timestamps from the indexer as UTC. Previously they were read as local time, which shifted the expiration status by the machine's UTC offset.
+- Registering an ANS subdomain now reports network and rate limit errors of the domain lookup instead of "The domain does not exist".
 
 # 8.1.0 (2026-12-25)
 

@@ -156,6 +156,23 @@ describe("internal/ans pure helpers", () => {
       expect(getANSExpirationStatus({ name, aptosConfig, gracePeriod })).toBe(ExpirationStatus.InGracePeriod);
     });
 
+    it.each(["America/Los_Angeles", "Asia/Tokyo"])("reads indexer timestamps as UTC in %s", (timeZone) => {
+      const original = process.env.TZ;
+      process.env.TZ = timeZone;
+      try {
+        // The indexer returns e.g. "2027-01-01T00:00:00", without a time zone.
+        const at = (offsetMs: number) => new Date(now() + offsetMs).toISOString().replace("Z", "");
+        const status = (offsetMs: number) =>
+          getANSExpirationStatus({ name: base({ expiration_timestamp: at(offsetMs) }), aptosConfig, gracePeriod });
+        expect(status(30 * 60 * 1000)).toBe(ExpirationStatus.Active);
+        expect(status(-30 * 60 * 1000)).toBe(ExpirationStatus.InGracePeriod);
+        expect(status(-90 * 60 * 1000)).toBe(ExpirationStatus.Expired);
+      } finally {
+        if (original === undefined) delete process.env.TZ;
+        else process.env.TZ = original;
+      }
+    });
+
     it("returns Expired when name is past the grace window", () => {
       expect(
         getANSExpirationStatus({ name: base({ expiration_timestamp: farPast() }), aptosConfig, gracePeriod }),

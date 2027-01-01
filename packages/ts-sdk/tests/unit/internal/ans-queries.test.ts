@@ -22,6 +22,8 @@ import { AptosConfig } from "../../../src/api/aptosConfig.js";
 import { Network } from "../../../src/utils/apiEndpoints.js";
 import { AccountAddress } from "../../../src/core/index.js";
 import { ExpirationStatus } from "../../../src/types/index.js";
+import { AptosApiError } from "../../../src/errors/index.js";
+import { AptosApiType } from "../../../src/utils/const.js";
 import { createMockClient } from "../../helpers/mockClient.js";
 
 vi.mock("../../../src/internal/view.js", () => ({
@@ -55,6 +57,19 @@ const GRACE_SECONDS = 30 * 24 * 60 * 60;
 const FUTURE_EXPIRATION_SECONDS = Math.round((Date.now() + 1000 * 60 * 60 * 24 * 365) / 1000);
 
 const config = new AptosConfig({ network: Network.MAINNET });
+
+const apiError = (status: number) =>
+  new AptosApiError({
+    apiType: AptosApiType.FULLNODE,
+    aptosRequest: { url: "http://test/v1/view", method: "POST" },
+    aptosResponse: {
+      data: { message: "err", error_code: "err" },
+      status,
+      statusText: "err",
+      url: "http://test/v1/view",
+      headers: {},
+    },
+  });
 
 const some = (value: unknown) => ({ vec: [value] });
 const none = () => ({ vec: [] });
@@ -253,8 +268,8 @@ describe("internal/ans registerName", () => {
 
     expect(result.transaction).toBe("SENTINEL_TXN");
     expect(result.data.function).toMatch(/::router::register_domain$/);
-    expect(result.data.functionArguments[0]).toBe("alice");
-    expect(result.data.functionArguments[1]).toBe(31_536_000);
+    expect(result.data.functionArguments?.[0]).toBe("alice");
+    expect(result.data.functionArguments?.[1]).toBe(31_536_000);
   });
 
   it("rejects multi-year domain registration", async () => {
@@ -301,17 +316,18 @@ describe("internal/ans registerName", () => {
     });
 
     expect(result.data.function).toMatch(/::router::register_subdomain$/);
-    expect(result.data.functionArguments[0]).toBe("alice");
-    expect(result.data.functionArguments[1]).toBe("bob");
+    expect(result.data.functionArguments?.[0]).toBe("alice");
+    expect(result.data.functionArguments?.[1]).toBe("bob");
     // follow-domain flag is 0 for independent, transferable flips to true
-    expect(result.data.functionArguments[3]).toBe(0);
-    expect(result.data.functionArguments[4]).toBe(true);
+    expect(result.data.functionArguments?.[3]).toBe(0);
+    expect(result.data.functionArguments?.[4]).toBe(true);
   });
 
   it("throws when the parent domain does not exist", async () => {
     mockedView.mockImplementation(async ({ payload }: any) => {
       if (payload.function.endsWith("::router::get_expiration")) {
-        throw new Error("no such domain");
+        // What the fullnode answers when the view function aborts with ENAME_NOT_EXIST
+        throw apiError(400);
       }
       return defaultViewRouter(payload) as any;
     });
@@ -324,6 +340,27 @@ describe("internal/ans registerName", () => {
         expiration: { policy: "subdomain:follow-domain" },
       }),
     ).rejects.toThrow("The domain does not exist");
+  });
+
+  it.each([
+    ["a 429", apiError(429)],
+    ["a network error", new TypeError("network down")],
+  ])("reports %s during the domain lookup instead of a missing domain", async (_, error) => {
+    mockedView.mockImplementation(async ({ payload }: any) => {
+      if (payload.function.endsWith("::router::get_expiration")) {
+        throw error;
+      }
+      return defaultViewRouter(payload) as any;
+    });
+
+    await expect(
+      registerName({
+        aptosConfig: config,
+        sender,
+        name: "bob.alice",
+        expiration: { policy: "subdomain:follow-domain" },
+      }),
+    ).rejects.toBe(error);
   });
 
   it("throws when the subdomain expiration exceeds the domain expiration", async () => {

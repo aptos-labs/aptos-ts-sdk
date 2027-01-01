@@ -11,6 +11,7 @@
 
 import { AptosConfig } from "../api/aptosConfig.js";
 import { AccountAddress, AccountAddressInput } from "../core/index.js";
+import { AptosApiError } from "../errors/index.js";
 import { InputGenerateTransactionOptions, InputEntryFunctionData } from "../transactions/types.js";
 import {
   AnsName,
@@ -86,6 +87,15 @@ export function isValidANSName(name: string): { domainName: string; subdomainNam
 }
 
 /**
+ * Parses an indexer timestamp to epoch milliseconds. The indexer returns UTC times without a time zone, which
+ * `Date` would otherwise read as local time.
+ */
+function parseIndexerTimestamp(timestamp: any): number {
+  const hasTimeZone = typeof timestamp !== "string" || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp);
+  return new Date(hasTimeZone ? timestamp : `${timestamp}Z`).getTime();
+}
+
+/**
  * Determines the status of an ANS name's expiration.
  *
  * @param name - An ANS name returned from one of the functions of the SDK.
@@ -107,8 +117,8 @@ export function getANSExpirationStatus({
 
   const now = Date.now();
 
-  const tldExpirationTime = new Date(name.domain_expiration_timestamp).getTime();
-  const nameExpirationTime = new Date(name.expiration_timestamp).getTime();
+  const tldExpirationTime = parseIndexerTimestamp(name.domain_expiration_timestamp);
+  const nameExpirationTime = parseIndexerTimestamp(name.expiration_timestamp);
 
   const isTLDExpired = tldExpirationTime < now;
   const isNameExpired = nameExpirationTime < now;
@@ -306,7 +316,15 @@ export async function registerName(
     throw new Error(`${expiration.policy} requires a subdomain to be provided.`);
   }
 
-  const tldExpiration = await getExpiration({ aptosConfig, name: domainName });
+  let tldExpiration: number | undefined;
+  try {
+    tldExpiration = await fetchExpiration({ aptosConfig, name: domainName });
+  } catch (error) {
+    // The view function aborts (400) if the domain does not exist. Other failures say nothing about the domain.
+    if (!(error instanceof AptosApiError) || error.status !== 400) {
+      throw error;
+    }
+  }
   if (!tldExpiration) {
     throw new Error("The domain does not exist");
   }
@@ -355,24 +373,32 @@ export async function registerName(
  * @group Implementation
  */
 export async function getExpiration(args: { aptosConfig: AptosConfig; name: string }): Promise<number | undefined> {
+  // Invalid names and networks without ANS still throw.
+  getRouterAddress(args.aptosConfig);
+  isValidANSName(args.name);
+  try {
+    return await fetchExpiration(args);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Like `getExpiration`, but throws if the lookup fails. */
+async function fetchExpiration(args: { aptosConfig: AptosConfig; name: string }): Promise<number> {
   const { aptosConfig, name } = args;
   const routerAddress = getRouterAddress(aptosConfig);
   const { domainName, subdomainName } = isValidANSName(name);
 
-  try {
-    const res = await view({
-      aptosConfig,
-      payload: {
-        function: `${routerAddress}::router::get_expiration`,
-        functionArguments: [domainName, subdomainName],
-      },
-    });
+  const res = await view({
+    aptosConfig,
+    payload: {
+      function: `${routerAddress}::router::get_expiration`,
+      functionArguments: [domainName, subdomainName],
+    },
+  });
 
-    // Normalize expiration time from epoch seconds to epoch milliseconds
-    return Number(res[0]) * 1000;
-  } catch {
-    return undefined;
-  }
+  // Normalize expiration time from epoch seconds to epoch milliseconds
+  return Number(res[0]) * 1000;
 }
 
 /**
