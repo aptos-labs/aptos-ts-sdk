@@ -68,6 +68,14 @@ export const DEFAULT_TXN_EXP_SEC_FROM_NOW = 20;
 export const DEFAULT_TXN_TIMEOUT_SEC = 20;
 
 /**
+ * The default time in milliseconds to wait for the response to a single HTTP request.
+ * Override it with `ClientConfig.requestTimeoutMs`.
+ * @group Implementation
+ * @category Utils
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+/**
  * The default number of seconds to wait for an indexer processor to catch up
  * to a requested ledger version.
  *

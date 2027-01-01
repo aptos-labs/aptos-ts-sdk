@@ -434,6 +434,17 @@ export type ClientConfig = ClientHeadersType & {
   WITH_CREDENTIALS?: boolean;
   API_KEY?: string;
   http2?: boolean;
+  /**
+   * How long to wait for a response to one request, in milliseconds, before rejecting with a
+   * `RequestTimeoutError`. Defaults to 60000 (60 seconds). `0` disables the timeout.
+   *
+   * The SDK stops waiting at the timeout on every runtime and with every client. The underlying connection is only
+   * closed if the client honours `ClientRequest.signal`; the default `@aptos-labs/aptos-client` currently ignores
+   * it, so there an abandoned request stays open in the background until the server or the OS closes it.
+   *
+   * A timed-out request may still have been processed by the server.
+   */
+  requestTimeoutMs?: number;
 };
 
 /**
@@ -551,6 +562,11 @@ export interface ClientRequest<Req> {
   overrides?: ClientConfig & FullNodeConfig & IndexerConfig & FaucetConfig;
   headers?: Record<string, any>;
   http2?: boolean;
+  /**
+   * Aborted when the SDK stops waiting for the response (see `ClientConfig.requestTimeoutMs`). Custom clients should
+   * pass it on, e.g. to `fetch`, so that abandoned requests release their connection.
+   */
+  signal?: AbortSignal;
 }
 
 export interface ClientResponse<Res> {
@@ -577,6 +593,7 @@ export interface Client {
    * @param requestOptions.params - Optional parameters to include in the request.
    * @param requestOptions.originMethod - An optional method to specify the origin of the request.
    * @param requestOptions.overrides - Optional configuration overrides for the request.
+   * @param requestOptions.signal - Aborted when the SDK stops waiting for the response.
    */
   provider<Req, Res>(requestOptions: ClientRequest<Req>): Promise<ClientResponse<Res>>;
 }

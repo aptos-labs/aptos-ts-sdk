@@ -15,6 +15,7 @@ import { AptosApiError } from "../errors/index.js";
 import {
   TransactionResponseType,
   type AnyNumber,
+  type ClientConfig,
   type GasEstimation,
   type HexInput,
   type PaginationArgs,
@@ -108,18 +109,21 @@ export async function getTransactionByVersion(args: {
  * @param args - The arguments for retrieving the transaction.
  * @param args.aptosConfig - The configuration settings for the Aptos client.
  * @param args.transactionHash - The hash of the transaction to retrieve.
+ * @param args.overrides - Optional client settings for this request, e.g. `requestTimeoutMs`.
  * @returns A promise that resolves to the transaction details.
  * @group Implementation
  */
 export async function getTransactionByHash(args: {
   aptosConfig: AptosConfig;
   transactionHash: HexInput;
+  overrides?: ClientConfig;
 }): Promise<TransactionResponse> {
-  const { aptosConfig, transactionHash } = args;
+  const { aptosConfig, transactionHash, overrides } = args;
   const { data } = await getAptosFullNode<{}, TransactionResponse>({
     aptosConfig,
     path: `transactions/by_hash/${transactionHash}`,
     originMethod: "getTransactionByHash",
+    overrides,
   });
   return data;
 }

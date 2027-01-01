@@ -422,6 +422,24 @@ export class AptosApiError extends Error {
 }
 
 /**
+ * Thrown when no response arrived within the request timeout (see `ClientConfig.requestTimeoutMs`).
+ *
+ * The server may still have received and processed the request.
+ */
+export class RequestTimeoutError extends Error {
+  readonly url: string;
+
+  readonly timeoutMs: number;
+
+  constructor(url: string, timeoutMs: number) {
+    super(`Request to ${url} timed out after ${timeoutMs} ms`);
+    this.name = "RequestTimeoutError";
+    this.url = url;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/**
  * Derives an error message from the Aptos API response, providing context for debugging.
  * This function helps in understanding the nature of the error encountered during an API request.
  *

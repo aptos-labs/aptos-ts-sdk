@@ -12,9 +12,9 @@ import {
   ClientResponse,
   MimeType,
 } from "../types/index.js";
-import { AptosApiType } from "../utils/index.js";
+import { AptosApiType, DEFAULT_REQUEST_TIMEOUT_MS } from "../utils/index.js";
 import { getRuntimePlatformTag } from "../utils/runtime.js";
-import { AptosApiError } from "../errors/index.js";
+import { AptosApiError, RequestTimeoutError } from "../errors/index.js";
 import { hasCredentials, withoutCredentials } from "./credentials.js";
 
 /**
@@ -32,6 +32,7 @@ import { hasCredentials, withoutCredentials } from "./credentials.js";
  * @param options.overrides.API_KEY - The API key for the request.
  * @param options.overrides.http2 - Whether to use HTTP/2 for the request.
  * @param options.originMethod - The origin method for the request.
+ * @param options.signal - Passed to the client so it can cancel the request.
  * @param client - The client used to make the request.
  *
  * @returns The response from the request.
@@ -39,7 +40,7 @@ import { hasCredentials, withoutCredentials } from "./credentials.js";
  * @category Client
  */
 export async function request<Req, Res>(options: ClientRequest<Req>, client: Client): Promise<ClientResponse<Res>> {
-  const { url, method, body, contentType, params, overrides, originMethod } = options;
+  const { url, method, body, contentType, params, overrides, originMethod, signal } = options;
   const headers: Record<string, string | AnyNumber | boolean | undefined> = {
     ...overrides?.HEADERS,
     "x-aptos-client": `aptos-typescript-sdk/${VERSION}; platform=${getRuntimePlatformTag()}`,
@@ -66,6 +67,7 @@ export async function request<Req, Res>(options: ClientRequest<Req>, client: Cli
     headers,
     overrides,
     http2: overrides?.http2,
+    signal,
   });
 }
 
@@ -145,6 +147,50 @@ function warnOnceAboutDroppedCredentials(originalUrl: string, archivalUrl: strin
   );
 }
 
+/** Longest delay `setTimeout` supports; larger values fire immediately. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** The timeout for a request in milliseconds, or `undefined` if it is disabled. */
+function resolveRequestTimeoutMs(aptosRequestOpts: AptosRequest, aptosConfig: AptosConfig): number | undefined {
+  // Not every request type copies `clientConfig` into its overrides (e.g. pepper and prover), so read both.
+  const timeoutMs =
+    aptosRequestOpts.overrides?.requestTimeoutMs ??
+    aptosConfig.clientConfig?.requestTimeoutMs ??
+    DEFAULT_REQUEST_TIMEOUT_MS;
+  if (Number.isNaN(timeoutMs) || timeoutMs < 0) {
+    throw new Error(`requestTimeoutMs must be 0 or a positive number of milliseconds, got ${timeoutMs}`);
+  }
+  return timeoutMs === 0 || timeoutMs > MAX_TIMER_MS ? undefined : timeoutMs;
+}
+
+/**
+ * Runs `send`, rejecting with a `RequestTimeoutError` if it has not settled after `timeoutMs`. The signal given to
+ * `send` is aborted at that point, but the rejection does not depend on the client honouring it.
+ */
+async function withRequestTimeout<T>(
+  url: string,
+  timeoutMs: number | undefined,
+  send: (signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (timeoutMs === undefined) {
+    return send();
+  }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Reject first, so that the caller sees the timeout and not the client's own abort error.
+      reject(new RequestTimeoutError(url, timeoutMs));
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([send(controller.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Sends a request and shapes the client response into an `AptosResponse`, without interpreting the status. */
 async function sendAptosRequest<Req extends {}, Res extends {}>(
   aptosRequestOpts: AptosRequest,
@@ -152,7 +198,11 @@ async function sendAptosRequest<Req extends {}, Res extends {}>(
 ): Promise<AptosResponse<Req, Res>> {
   const { url, path } = aptosRequestOpts;
   const fullUrl = path ? `${url}/${path}` : url;
-  const clientResponse = await request<Req, Res>({ ...aptosRequestOpts, url: fullUrl }, aptosConfig.client);
+  const clientResponse = await withRequestTimeout(
+    fullUrl,
+    resolveRequestTimeoutMs(aptosRequestOpts, aptosConfig),
+    (signal) => request<Req, Res>({ ...aptosRequestOpts, url: fullUrl, signal }, aptosConfig.client),
+  );
 
   return {
     status: clientResponse.status,
