@@ -20,7 +20,7 @@ import {
   TwistedEd25519PrivateKey,
   TwistedEd25519PublicKey,
 } from "../crypto/index.js";
-import { clearBalanceCache, clearEncryptionKeyCache, getEncryptionKeyCacheKey, setCache } from "../utils/memoize.js";
+import { clearBalanceCache, getEncryptionKeyCacheKey, setCache } from "../utils/memoize.js";
 import {
   ConfidentialAssetTransactionBuilder,
   ConfidentialBalance,
@@ -59,6 +59,10 @@ type RegisterBalanceParams = ConfidentialAssetSubmissionParams & {
 
 type DepositParams = ConfidentialAssetSubmissionParams & {
   amount: AnyNumber;
+  /**
+   * @deprecated The on-chain module can only deposit into the signer's own confidential balance. Passing any address
+   * other than the signer's throws.
+   */
   recipient?: AccountAddressInput;
 };
 
@@ -138,13 +142,21 @@ export class ConfidentialAsset {
    * @param args.signer - The account that will sign the transaction
    * @param args.tokenAddress - The token address of the asset to deposit to
    * @param args.amount - The amount to deposit
-   * @param args.recipient - The account address to deposit to. This is the senders address if not set.
+   * @param args.recipient - Deprecated. Deposits always go to the signer's own confidential balance; to fund another account,
+   *   deposit and then {@link transfer}.
    * @param args.withFeePayer - Whether to use the fee payer for the transaction
    * @param args.options - Optional transaction options
-   * @returns A SimpleTransaction to deposit the amount
+   * @returns The committed transaction response
+   * @throws {Error} If `recipient` is set to an address other than the signer's
    */
   async deposit(args: DepositParams): Promise<CommittedTransactionResponse> {
-    const { signer, withFeePayer = this.withFeePayer, ...rest } = args;
+    const { signer, recipient, withFeePayer = this.withFeePayer, ...rest } = args;
+    if (recipient !== undefined && !AccountAddress.from(recipient).equals(signer.accountAddress)) {
+      throw new Error(
+        "Cannot deposit to another account: confidential asset deposits always go to the signer's own balance. " +
+          "Deposit first and then use transfer to send the amount to the recipient.",
+      );
+    }
     const tx = await this.transaction.deposit({ ...rest, sender: signer.accountAddress, withFeePayer });
     const result = await this.submitTxn({ signer, transaction: tx });
     clearBalanceCache(signer.accountAddress, args.tokenAddress, this.client().config.network);
@@ -417,10 +429,11 @@ export class ConfidentialAsset {
         transaction,
       }),
     );
-    clearEncryptionKeyCache(signer.accountAddress, args.tokenAddress, this.client().config.network);
+    // Balances cached before the rotation are encrypted under the old key.
+    clearBalanceCache(signer.accountAddress, args.tokenAddress, this.client().config.network);
     setCache(
       getEncryptionKeyCacheKey(signer.accountAddress, args.tokenAddress, this.client().config.network),
-      newSenderDecryptionKey,
+      newSenderDecryptionKey.publicKey(),
     );
     return results;
   }
@@ -540,11 +553,11 @@ export class ConfidentialAsset {
    */
   async normalizeBalance(args: NormalizeBalanceParams): Promise<CommittedTransactionResponse> {
     const { signer, senderDecryptionKey, tokenAddress, withFeePayer = this.withFeePayer, options } = args;
-    const { available, pending } = await this.getBalance({
+    // The proof is checked against the current on-chain ciphertext, so never build it from a cached balance.
+    const { available } = await this.getBalance({
       accountAddress: signer.accountAddress,
       tokenAddress,
       decryptionKey: senderDecryptionKey,
-      useCachedValue: true,
     });
 
     // Resolve addresses to 32-byte arrays
@@ -578,8 +591,7 @@ export class ConfidentialAsset {
       signer,
       transaction,
     });
-    const newBalance = new ConfidentialBalance(confidentialNormalization.normalizedEncryptedAvailableBalance, pending);
-    setCache(`${signer.accountAddress}-balance-for-${tokenAddress}-${this.client().config.network}`, newBalance);
+    clearBalanceCache(signer.accountAddress, tokenAddress, this.client().config.network);
     return committedTransaction;
   }
 

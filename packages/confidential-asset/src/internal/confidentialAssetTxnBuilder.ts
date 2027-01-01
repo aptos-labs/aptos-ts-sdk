@@ -29,7 +29,13 @@ import {
   KEYLESS_ACCOUNT_MODULE_NAME,
   MODULE_NAME,
 } from "../consts.js";
-import { getBalance, getEncryptionKey, isBalanceNormalized, isIncomingTransfersPaused } from "./viewFunctions.js";
+import {
+  getBalance,
+  getBalanceCipherText,
+  getEncryptionKey,
+  isBalanceNormalized,
+  isIncomingTransfersPaused,
+} from "./viewFunctions.js";
 
 /**
  * A class to handle creating transactions for confidential asset operations
@@ -188,18 +194,17 @@ export class ConfidentialAssetTransactionBuilder {
     // Get the auditor public key for the token
     const effectiveAuditorPubKey = await this.getAssetAuditorEncryptionKey({ tokenAddress });
 
-    // Get the sender's available balance from the chain
-    const { available: senderEncryptedAvailableBalance } = await getBalance({
+    // Get the sender's encrypted available balance from the chain. It is decrypted once, when the proof is created below.
+    const { available: senderAvailableBalanceCipherText } = await getBalanceCipherText({
       client: this.client,
       moduleAddress: this.confidentialAssetModuleAddress,
       accountAddress: sender,
       tokenAddress,
-      decryptionKey: senderDecryptionKey,
     });
 
     const confidentialWithdraw = await ConfidentialWithdraw.create({
       decryptionKey: senderDecryptionKey,
-      senderAvailableBalanceCipherText: senderEncryptedAvailableBalance.getCipherText(),
+      senderAvailableBalanceCipherText,
       amount: BigInt(amount),
       senderAddress: senderAddr.toUint8Array(),
       tokenAddress: tokenAddr.toUint8Array(),
@@ -391,13 +396,12 @@ export class ConfidentialAssetTransactionBuilder {
     if (isPaused) {
       throw new Error("Recipient's incoming transfers are paused");
     }
-    // Get the sender's available balance from the chain
-    const { available: senderEncryptedAvailableBalance } = await getBalance({
+    // Get the sender's encrypted available balance from the chain. It is decrypted once, when the proof is created below.
+    const { available: senderAvailableBalanceCipherText } = await getBalanceCipherText({
       client: this.client,
       moduleAddress: this.confidentialAssetModuleAddress,
       accountAddress: args.sender,
       tokenAddress,
-      decryptionKey: senderDecryptionKey,
     });
 
     // Build the full auditor list for proof generation: [...voluntary, global (if set)]
@@ -410,7 +414,7 @@ export class ConfidentialAssetTransactionBuilder {
     // Create the confidential transfer object
     const confidentialTransfer = await ConfidentialTransfer.create({
       senderDecryptionKey,
-      senderAvailableBalanceCipherText: senderEncryptedAvailableBalance.getCipherText(),
+      senderAvailableBalanceCipherText,
       amount,
       recipientEncryptionKey,
       hasEffectiveAuditor: !!effectiveAuditorPubKey,

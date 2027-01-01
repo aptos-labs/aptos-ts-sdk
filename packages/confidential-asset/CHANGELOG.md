@@ -9,10 +9,15 @@ For changes to the main Aptos TypeScript SDK (`@aptos-labs/ts-sdk`), see its [CH
 ## Changed
 
 - Narrow `@aptos-labs/ts-sdk` peer dependency from `^7.3.0 || ^8.0.0` to `^8.0.2`.
+- **Breaking**: `ConfidentialAsset.deposit` now throws if `recipient` is not the signer, and `recipient` is deprecated. The on-chain module can only deposit into the signer's own balance; previously the recipient was silently ignored and the signer's balance was credited. To fund another account, deposit and then `transfer`.
+- `withdraw` and `transfer` no longer decrypt the available balance twice, nor the pending balance at all.
 
 ## Fixed
 
 - Override transitive `node-forge` (pulled in via Expo / `@aptos-labs/confidential-asset-bindings`) to `1.5.0` to resolve GHSA-9qhm-wq3j-j774, GHSA-q5xr-2c22-5qfr, GHSA-v27q-xm59-5w47, GHSA-j9p8-jr9h-jf4f, GHSA-4f24-j528-49r3, GHSA-8vcw-c7rf-mfwq, and GHSA-cr65-7wx4-q5vw.
+- `normalizeBalance` always uses the current on-chain balance. Previously it used one cached for up to 30 seconds, and after a key rotation or another transaction its proof was rejected.
+- `rotateEncryptionKey` clears the cached balances, which are encrypted under the old key, and caches the new public key. Previously it cached the private key, which `getEncryptionKey` with `useCachedValue` then returned.
+- `EncryptedAmount.getRandomness()` returns the randomness that was used when none was passed in. Previously it returned unrelated values.
 
 # 2.4.0 (2026-12-04)
 

@@ -33,9 +33,11 @@ export class EncryptedAmount {
     if (cipherText) {
       this.cipherText = cipherText;
     } else {
-      this.randomness = randomness ?? new Array(this.getAmountChunks().length).fill(0).map(() => ed25519GenRandom());
+      const encryptionRandomness =
+        randomness ?? new Array(this.getAmountChunks().length).fill(0).map(() => ed25519GenRandom());
+      this.randomness = encryptionRandomness;
       this.cipherText = this.getAmountChunks().map((chunk, i) =>
-        TwistedElGamal.encryptWithPK(chunk, publicKey, randomness?.[i]),
+        TwistedElGamal.encryptWithPK(chunk, publicKey, encryptionRandomness[i]),
       );
     }
   }

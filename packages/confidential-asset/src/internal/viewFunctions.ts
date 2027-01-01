@@ -157,7 +157,7 @@ async function getBalanceInternal(
  * @param args.options.ledgerVersion - The ledger version to use for the lookup
  * @returns The encrypted balance as an object with pending and available balances
  */
-async function getBalanceCipherText(args: ViewFunctionParams): Promise<{
+export async function getBalanceCipherText(args: ViewFunctionParams): Promise<{
   pending: TwistedElGamalCiphertext[];
   available: TwistedElGamalCiphertext[];
 }> {
