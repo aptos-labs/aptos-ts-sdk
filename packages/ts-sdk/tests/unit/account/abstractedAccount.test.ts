@@ -34,7 +34,7 @@ describe("account/AbstractedAccount", () => {
       () =>
         new AbstractedAccount({
           accountAddress: AccountAddress.ONE,
-          authenticationFunction: "not-a-move-function-id",
+          authenticationFunction: "not-a-move-function-id" as never,
           signer: () => new Uint8Array(),
         }),
     ).toThrow("Invalid authentication function not-a-move-function-id passed into AbstractedAccount");

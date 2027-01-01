@@ -65,7 +65,7 @@ describe("validateFeePayerDataOnSubmission", () => {
   it("skips validation when aptosConfig defines a custom transaction submitter", () => {
     const customConfig = new AptosConfig({
       network: Network.LOCAL,
-      pluginSettings: { TRANSACTION_SUBMITTER: async () => ({ hash: "0x1" }) as never },
+      pluginSettings: { TRANSACTION_SUBMITTER: { submitTransaction: async () => ({ hash: "0x1" }) as never } },
     });
     const transaction = makeFeePayerTransaction();
 
@@ -84,7 +84,7 @@ describe("validateFeePayerDataOnSubmission", () => {
       validateFeePayerDataOnSubmission(config, {
         transaction,
         senderAuthenticator,
-        transactionSubmitter: async () => ({ hash: "0x1" }) as never,
+        transactionSubmitter: { submitTransaction: async () => ({ hash: "0x1" }) as never },
       }),
     ).not.toThrow();
   });

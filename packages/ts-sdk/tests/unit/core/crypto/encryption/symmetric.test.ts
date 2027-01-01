@@ -9,10 +9,10 @@
 import { gcm } from "@noble/ciphers/aes.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
 import { describe, expect, test } from "vitest";
-import { Deserializer } from "../../../../../src/bcs/deserializer";
-import { Serializer } from "../../../../../src/bcs/serializer";
-import { bigintToLEBytesFr, leBytesToBigint } from "../../../../../src/core/crypto/encryption/fieldSerialization";
-import { g2ToBytes } from "../../../../../src/core/crypto/encryption/curveSerialization";
+import { Deserializer } from "../../../../../src/bcs/deserializer.js";
+import { Serializer } from "../../../../../src/bcs/serializer.js";
+import { bigintToLEBytesFr, leBytesToBigint } from "../../../../../src/core/crypto/encryption/fieldSerialization.js";
+import { g2ToBytes } from "../../../../../src/core/crypto/encryption/curveSerialization.js";
 import {
   hashG2Element,
   hashToFr,
@@ -21,7 +21,7 @@ import {
   OneTimePad,
   SymmetricCiphertext,
   SymmetricKey,
-} from "../../../../../src/core/crypto/encryption/symmetric";
+} from "../../../../../src/core/crypto/encryption/symmetric.js";
 
 // ---------------------------------------------------------------------------
 // test_hmac_kdf

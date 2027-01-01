@@ -9,8 +9,8 @@ import {
 } from "../../../src/index.js";
 import { KeylessPublicKey } from "../../../src/core/crypto/keyless.js";
 import "../../../src/slh-dsa-sha2-128s.js";
-import { ed25519, longTestTimeout } from "../../unit/helper.js";
-import { FUND_AMOUNT, getAptosClient } from "../helper.js";
+import { ed25519, FUND_AMOUNT, longTestTimeout } from "../../unit/helper.js";
+import { getAptosClient } from "../helper.js";
 import {
   createAndFundMultisigAccount,
   createMultisigTransaction,

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import { AptosConfig } from "../../../../src/api/aptosConfig.js";
+import { Network } from "../../../../src/utils/apiEndpoints.js";
 import { Deserializer, Serializer } from "../../../../src/bcs/index.js";
 import { AccountAddress } from "../../../../src/core/accountAddress.js";
 import { AuthenticationKey } from "../../../../src/core/authenticationKey.js";
@@ -49,6 +51,7 @@ describe("core/crypto/abstraction", () => {
       const publicKey = new AbstractPublicKey(address);
       await expect(
         publicKey.verifySignatureAsync({
+          aptosConfig: new AptosConfig({ network: Network.LOCAL }),
           message: new Uint8Array(),
           signature: new AbstractSignature(signatureBytes),
         }),

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { bn254 } from "@noble/curves/bn254.js";
-import { Ed25519PrivateKey } from "../../src";
-import { EphemeralPublicKey, EphemeralSignature } from "../../src/core/crypto/ephemeral";
+import { Ed25519PrivateKey } from "../../src/index.js";
+import { EphemeralPublicKey, EphemeralSignature } from "../../src/core/crypto/ephemeral.js";
 import {
   EphemeralCertificate,
   Groth16VerificationKey,
@@ -15,7 +15,7 @@ import {
   verifyKeylessSignatureWithJwkAndConfig,
   ZeroKnowledgeSig,
   ZkProof,
-} from "../../src/core/crypto/keyless";
+} from "../../src/core/crypto/keyless.js";
 
 const { Fp, Fp2, Fr } = bn254.fields;
 const G1 = bn254.G1.Point.BASE;

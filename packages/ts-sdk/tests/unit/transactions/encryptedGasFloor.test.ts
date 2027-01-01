@@ -7,19 +7,22 @@ vi.mock("../../../src/transactions/transactionBuilder/encryptPayload", () => ({
   buildEncryptedPayload: vi.fn(),
 }));
 
-import { AptosConfig, Network } from "../../../src";
-import { AccountAddress } from "../../../src/core";
+import { AptosConfig, Network } from "../../../src/index.js";
+import { AccountAddress } from "../../../src/core/index.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
-import { EntryFunction, TransactionPayloadEntryFunction } from "../../../src/transactions/instances/transactionPayload";
-import { BIBECiphertext, Ciphertext } from "../../../src/core/crypto/encryption/ciphertext";
-import { SymmetricCiphertext, SymmetricKey } from "../../../src/core/crypto/encryption/symmetric";
+import {
+  EntryFunction,
+  TransactionPayloadEntryFunction,
+} from "../../../src/transactions/instances/transactionPayload.js";
+import { BIBECiphertext, Ciphertext } from "../../../src/core/crypto/encryption/ciphertext.js";
+import { SymmetricCiphertext, SymmetricKey } from "../../../src/core/crypto/encryption/symmetric.js";
 import {
   TransactionExtraConfigV1,
   TransactionPayloadEncryptedPayload,
-} from "../../../src/transactions/instances/transactionPayload";
-import { buildEncryptedPayload } from "../../../src/transactions/transactionBuilder/encryptPayload";
-import { generateRawTransaction } from "../../../src/transactions/transactionBuilder/transactionBuilder";
-import { MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE } from "../../../src/utils/const";
+} from "../../../src/transactions/instances/transactionPayload.js";
+import { buildEncryptedPayload } from "../../../src/transactions/transactionBuilder/encryptPayload.js";
+import { generateRawTransaction } from "../../../src/transactions/transactionBuilder/transactionBuilder.js";
+import { MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE } from "../../../src/utils/const.js";
 
 const mockBuildEncryptedPayload = buildEncryptedPayload as MockedFunction<typeof buildEncryptedPayload>;
 

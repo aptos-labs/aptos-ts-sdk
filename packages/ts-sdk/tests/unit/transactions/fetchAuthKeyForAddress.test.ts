@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { vi, describe, test, expect, beforeEach } from "vitest";
-import { AptosConfig, Network } from "../../../src";
-import { AccountAddress, AuthenticationKey } from "../../../src/core";
-import { fetchAndCacheAuthKeyForAddress } from "../../../src/internal/account";
-import { AptosApiError } from "../../../src/errors";
-import { AptosApiType } from "../../../src/utils/const";
-import * as utilsModule from "../../../src/internal/utils/utils";
-import { clearMemoizeCache } from "../../../src/utils/memoize";
+import { AptosConfig, Network } from "../../../src/index.js";
+import { AccountAddress, AuthenticationKey } from "../../../src/core/index.js";
+import { fetchAndCacheAuthKeyForAddress } from "../../../src/internal/account.js";
+import { AptosApiError } from "../../../src/errors/index.js";
+import { AptosApiType } from "../../../src/utils/const.js";
+import * as utilsModule from "../../../src/internal/utils/utils.js";
+import { clearMemoizeCache } from "../../../src/utils/memoize.js";
 
 const ON_CHAIN_AUTH_KEY = `0x${"ab".repeat(32)}`;
 const OTHER_AUTH_KEY = `0x${"cd".repeat(32)}`;

@@ -12,7 +12,7 @@ export type MockResponse<Res = unknown> = {
   status?: number;
   statusText?: string;
   data: Res;
-  headers?: Record<string, string>;
+  headers?: Record<string, string | undefined>;
 };
 
 type Responder = (req: RecordedRequest) => MockResponse<unknown> | Promise<MockResponse<unknown>>;

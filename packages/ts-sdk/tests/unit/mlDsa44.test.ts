@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { vi } from "vitest";
+import { AptosConfig } from "../../src/api/aptosConfig.js";
+import { Network } from "../../src/utils/apiEndpoints.js";
 import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import {
   Account,
@@ -108,6 +110,7 @@ describe("MlDsa44PublicKey", () => {
   );
 
   it("should verify the signature correctly (sync and async)", async () => {
+    const aptosConfig = new AptosConfig({ network: Network.LOCAL });
     const privateKey = MlDsa44PrivateKey.generate();
     const pubKey = privateKey.publicKey();
     const message = new TextEncoder().encode("hello aptos");
@@ -115,12 +118,12 @@ describe("MlDsa44PublicKey", () => {
 
     // Verify with correct signed message
     expect(pubKey.verifySignature({ message, signature })).toBe(true);
-    await expect(pubKey.verifySignatureAsync({ message, signature })).resolves.toBe(true);
+    await expect(pubKey.verifySignatureAsync({ aptosConfig, message, signature })).resolves.toBe(true);
 
     // Verify with incorrect signed message
     const wrongMessage = new TextEncoder().encode("wrong message");
     expect(pubKey.verifySignature({ message: wrongMessage, signature })).toBe(false);
-    await expect(pubKey.verifySignatureAsync({ message: wrongMessage, signature })).resolves.toBe(false);
+    await expect(pubKey.verifySignatureAsync({ aptosConfig, message: wrongMessage, signature })).resolves.toBe(false);
   });
 
   it("should return false instead of throwing on wrong-type or wrong-length signatures", () => {

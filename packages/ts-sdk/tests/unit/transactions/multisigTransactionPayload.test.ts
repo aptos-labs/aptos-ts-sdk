@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, test } from "vitest";
-import { Deserializer } from "../../../src/bcs/deserializer";
-import { AccountAddress } from "../../../src/core";
+import { Deserializer } from "../../../src/bcs/deserializer.js";
+import { AccountAddress } from "../../../src/core/index.js";
 import {
   convertPayloadToInnerPayload,
   generateTransactionPayload,
-} from "../../../src/transactions/transactionBuilder/transactionBuilder";
+} from "../../../src/transactions/transactionBuilder/transactionBuilder.js";
 import {
   EntryFunction,
   MultiSig,
@@ -16,8 +16,8 @@ import {
   TransactionExecutableScript,
   TransactionInnerPayloadV1,
   TransactionPayloadMultiSig,
-} from "../../../src/transactions/instances/transactionPayload";
-import { MultiSigTransactionPayloadVariants } from "../../../src/types/types";
+} from "../../../src/transactions/instances/transactionPayload.js";
+import { MultiSigTransactionPayloadVariants } from "../../../src/types/types.js";
 
 describe("MultiSigTransactionPayload BCS (aptos-core multisig.rs parity)", () => {
   test("round-trips EntryFunction variant", () => {

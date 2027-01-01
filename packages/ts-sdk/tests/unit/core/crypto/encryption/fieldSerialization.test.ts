@@ -19,7 +19,7 @@ import {
   leBytesToFp2,
   leBytesToFp6,
   leBytesToFp12,
-} from "../../../../../src/core/crypto/encryption/fieldSerialization";
+} from "../../../../../src/core/crypto/encryption/fieldSerialization.js";
 
 // ---------------------------------------------------------------------------
 // test_fp12_serialization

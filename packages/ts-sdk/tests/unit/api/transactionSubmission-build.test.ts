@@ -33,7 +33,7 @@ describe("api/transactionSubmission.Build", () => {
 
   it("simple forwards sender, payload data, and options to generateTransaction", async () => {
     const txn = {} as SimpleTransaction;
-    mockGenerate.mockResolvedValue(txn);
+    mockGenerate.mockResolvedValue(txn as never);
 
     const result = await build.simple({
       sender,
@@ -54,7 +54,7 @@ describe("api/transactionSubmission.Build", () => {
 
   it("simple accepts an Account and derives its address", async () => {
     const txn = {} as SimpleTransaction;
-    mockGenerate.mockResolvedValue(txn);
+    mockGenerate.mockResolvedValue(txn as never);
     const account = Account.generate();
 
     const result = await build.simple({

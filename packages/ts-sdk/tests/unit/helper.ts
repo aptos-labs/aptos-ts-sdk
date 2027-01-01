@@ -210,7 +210,7 @@ export async function customClient<Req, Res>(requestOptions: ClientRequest<Req>)
   };
 
   const response = await fetch(`${url}?${params}`, request);
-  const data = await response.json();
+  const data = (await response.json()) as Res;
   return {
     status: response.status,
     statusText: response.statusText,

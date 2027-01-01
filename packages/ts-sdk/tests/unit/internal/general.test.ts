@@ -14,7 +14,7 @@ import {
 import { clearMemoizeCache } from "../../../src/utils/memoize.js";
 import { ProcessorType } from "../../../src/utils/const.js";
 import { AptosApiError } from "../../../src/errors/index.js";
-import type { LedgerInfo } from "../../../src/types/index.js";
+import { RoleType, type LedgerInfo } from "../../../src/types/index.js";
 
 const ledgerInfoFixture = (): LedgerInfo => ({
   chain_id: 4,
@@ -22,7 +22,7 @@ const ledgerInfoFixture = (): LedgerInfo => ({
   ledger_version: "12345",
   oldest_ledger_version: "1",
   ledger_timestamp: "1700000000",
-  node_role: "full_node",
+  node_role: RoleType.FULL_NODE,
   oldest_block_height: "0",
   block_height: "987",
   git_hash: "deadbeef",

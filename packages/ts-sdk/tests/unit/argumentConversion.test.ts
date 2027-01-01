@@ -13,12 +13,12 @@ import {
   parseTypeTag,
   U64,
   U8,
-} from "../../src";
+} from "../../src/index.js";
 import {
   generateSignedTransactionForSimulation,
   getAuthenticatorForSimulation,
-} from "../../src/transactions/transactionBuilder/transactionBuilder";
-import { TransactionAuthenticatorMultiEd25519 } from "../../src/transactions/authenticator/transaction";
+} from "../../src/transactions/transactionBuilder/transactionBuilder.js";
+import { TransactionAuthenticatorMultiEd25519 } from "../../src/transactions/authenticator/transaction.js";
 import {
   AccountAddress,
   ChainId,
@@ -30,10 +30,10 @@ import {
   SignedTransaction,
   SimpleTransaction,
   TransactionPayloadEntryFunction,
-} from "../../src";
-import { AccountAuthenticatorMultiEd25519 } from "../../src/transactions/authenticator/account";
-import { parseJsonArgument } from "../../src/transactions/transactionBuilder/helpers";
-import { StructEnumArgumentParser } from "../../src/transactions/transactionBuilder/structEnumParser";
+} from "../../src/index.js";
+import { AccountAuthenticatorMultiEd25519 } from "../../src/transactions/authenticator/account.js";
+import { parseJsonArgument } from "../../src/transactions/transactionBuilder/helpers.js";
+import { StructEnumArgumentParser } from "../../src/transactions/transactionBuilder/structEnumParser.js";
 
 const config = new AptosConfig({ network: Network.LOCAL });
 

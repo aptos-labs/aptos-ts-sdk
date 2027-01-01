@@ -46,8 +46,8 @@ function makeEntryPayload(): TransactionPayloadEntryFunction {
 describe("internal/transactionSubmission — build paths", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedGenerateTransactionPayload.mockResolvedValue(makeEntryPayload());
-    mockedBuildTransaction.mockResolvedValue(new SimpleTransaction({} as never));
+    mockedGenerateTransactionPayload.mockResolvedValue(makeEntryPayload() as never);
+    mockedBuildTransaction.mockResolvedValue(new SimpleTransaction({} as never) as never);
   });
 
   describe("buildTransactionPayload", () => {
@@ -115,13 +115,16 @@ describe("internal/transactionSubmission — build paths", () => {
   describe("buildRawTransaction", () => {
     it("returns a SimpleTransaction for single-signer input", async () => {
       const simple = new SimpleTransaction({} as never);
-      mockedBuildTransaction.mockResolvedValue(simple);
+      mockedBuildTransaction.mockResolvedValue(simple as never);
 
-      const txn = await buildRawTransaction({
-        aptosConfig,
-        sender: sender.accountAddress,
-        data: { function: "0x1::coin::transfer", functionArguments: [], typeArguments: [] },
-      });
+      const txn = await buildRawTransaction(
+        {
+          aptosConfig,
+          sender: sender.accountAddress,
+          data: { function: "0x1::coin::transfer", functionArguments: [], typeArguments: [] },
+        },
+        makeEntryPayload(),
+      );
 
       expect(txn).toBe(simple);
       expect(mockedBuildTransaction).toHaveBeenCalledWith(
@@ -134,12 +137,15 @@ describe("internal/transactionSubmission — build paths", () => {
     });
 
     it("sets feePayerAddress to ZERO for sponsored transactions", async () => {
-      await buildRawTransaction({
-        aptosConfig,
-        sender: sender.accountAddress,
-        withFeePayer: true,
-        data: { function: "0x1::coin::transfer", functionArguments: [], typeArguments: [] },
-      });
+      await buildRawTransaction(
+        {
+          aptosConfig,
+          sender: sender.accountAddress,
+          withFeePayer: true,
+          data: { function: "0x1::coin::transfer", functionArguments: [], typeArguments: [] },
+        },
+        makeEntryPayload(),
+      );
 
       expect(mockedBuildTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -153,12 +159,15 @@ describe("internal/transactionSubmission — build paths", () => {
       mockedBuildTransaction.mockResolvedValue(multi);
       const secondary = [Account.generate().accountAddress];
 
-      const txn = await buildRawTransaction({
-        aptosConfig,
-        sender: sender.accountAddress,
-        secondarySignerAddresses: secondary,
-        data: { function: "0x1::coin::transfer", functionArguments: [], typeArguments: [] },
-      });
+      const txn = await buildRawTransaction(
+        {
+          aptosConfig,
+          sender: sender.accountAddress,
+          secondarySignerAddresses: secondary,
+          data: { function: "0x1::coin::transfer", functionArguments: [], typeArguments: [] },
+        },
+        makeEntryPayload(),
+      );
 
       expect(txn).toBe(multi);
       expect(mockedBuildTransaction).toHaveBeenCalledWith(
@@ -170,7 +179,7 @@ describe("internal/transactionSubmission — build paths", () => {
   describe("generateTransaction", () => {
     it("chains buildTransactionPayload and buildRawTransaction", async () => {
       const simple = new SimpleTransaction({} as never);
-      mockedBuildTransaction.mockResolvedValue(simple);
+      mockedBuildTransaction.mockResolvedValue(simple as never);
 
       const txn = await generateTransaction({
         aptosConfig,

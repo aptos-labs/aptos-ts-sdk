@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   AnyPublicKeyVariant,
   TransactionResponseType,
+  type TransactionResponse,
   anyPublicKeyVariantToString,
   isBlockEpilogueTransactionResponse,
   isBlockMetadataTransactionResponse,
@@ -21,6 +22,9 @@ import {
   isValidatorTransactionResponse,
 } from "../../src/types/types.js";
 
+/** The guards only look at `type`. */
+const response = (type: TransactionResponseType) => ({ type }) as TransactionResponse;
+
 describe("types/type guards", () => {
   it("anyPublicKeyVariantToString maps every known variant", () => {
     expect(anyPublicKeyVariantToString(AnyPublicKeyVariant.Ed25519)).toBe("ed25519");
@@ -34,13 +38,13 @@ describe("types/type guards", () => {
   });
 
   it("transaction response guards discriminate on response.type", () => {
-    const pending = { type: TransactionResponseType.Pending } as const;
-    const user = { type: TransactionResponseType.User } as const;
-    const genesis = { type: TransactionResponseType.Genesis } as const;
-    const blockMetadata = { type: TransactionResponseType.BlockMetadata } as const;
-    const stateCheckpoint = { type: TransactionResponseType.StateCheckpoint } as const;
-    const validator = { type: TransactionResponseType.Validator } as const;
-    const blockEpilogue = { type: TransactionResponseType.BlockEpilogue } as const;
+    const pending = response(TransactionResponseType.Pending);
+    const user = response(TransactionResponseType.User);
+    const genesis = response(TransactionResponseType.Genesis);
+    const blockMetadata = response(TransactionResponseType.BlockMetadata);
+    const stateCheckpoint = response(TransactionResponseType.StateCheckpoint);
+    const validator = response(TransactionResponseType.Validator);
+    const blockEpilogue = response(TransactionResponseType.BlockEpilogue);
 
     expect(isPendingTransactionResponse(pending)).toBe(true);
     expect(isUserTransactionResponse(user)).toBe(true);

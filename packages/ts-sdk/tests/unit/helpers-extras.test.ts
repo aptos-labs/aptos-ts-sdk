@@ -240,7 +240,7 @@ describe("getFunctionParts", () => {
   it("throws on too few or too many segments", () => {
     // @ts-expect-error — runtime guard for malformed input
     expect(() => getFunctionParts("0x1::coin")).toThrow(/Invalid function/);
-    // @ts-expect-error — runtime guard for malformed input
+    // The type cannot rule out a fourth segment, so only the runtime guard catches this one
     expect(() => getFunctionParts("0x1::coin::transfer::extra")).toThrow(/Invalid function/);
   });
 });

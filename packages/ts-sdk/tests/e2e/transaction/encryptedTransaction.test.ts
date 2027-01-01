@@ -11,19 +11,19 @@ import {
   TransactionPayloadEncryptedPayload,
   type InputEntryFunctionData,
   type InputViewFunctionData,
-} from "../../../src";
-import { ENCRYPTED_TRANSACTION_SIMULATION_NOT_SUPPORTED_MESSAGE } from "../../../src/internal/transactionSubmission";
-import { MAX_U64_BIG_INT } from "../../../src/bcs/consts";
-import { Deserializer } from "../../../src/bcs/deserializer";
-import { EncryptionKey } from "../../../src/core/crypto/encryption";
-import { fetchAndCacheEncryptionKey } from "../../../src/internal/encryptionKey";
-import { getLedgerInfo } from "../../../src/internal/general";
-import { RawTransaction } from "../../../src/transactions/instances/rawTransaction";
-import { TransactionExtraConfigV1 } from "../../../src/transactions/instances/transactionPayload";
+} from "../../../src/index.js";
+import { ENCRYPTED_TRANSACTION_SIMULATION_NOT_SUPPORTED_MESSAGE } from "../../../src/internal/transactionSubmission.js";
+import { MAX_U64_BIG_INT } from "../../../src/bcs/consts.js";
+import { Deserializer } from "../../../src/bcs/deserializer.js";
+import { EncryptionKey } from "../../../src/core/crypto/encryption/index.js";
+import { fetchAndCacheEncryptionKey } from "../../../src/internal/encryptionKey.js";
+import { getLedgerInfo } from "../../../src/internal/general.js";
+import { RawTransaction } from "../../../src/transactions/instances/rawTransaction.js";
+import { TransactionExtraConfigV1 } from "../../../src/transactions/instances/transactionPayload.js";
 import { describe, expect, test, type TestContext, beforeAll } from "vitest";
-import { MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE } from "../../../src/utils/const";
-import { FUND_AMOUNT, TRANSFER_AMOUNT, longTestTimeout } from "../../unit/helper";
-import { getAptosClient } from "../helper";
+import { MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE } from "../../../src/utils/const.js";
+import { FUND_AMOUNT, TRANSFER_AMOUNT, longTestTimeout } from "../../unit/helper.js";
+import { getAptosClient } from "../helper.js";
 
 const { aptos, config } = getAptosClient();
 
@@ -50,7 +50,7 @@ function encryptedBuildOptions(account: Account, extra: Record<string, unknown> 
   return {
     encrypted: true as const,
     senderAuthenticationKey: account.publicKey.authKey(),
-    gasUnitPrice: BigInt(MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE),
+    gasUnitPrice: MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE,
     maxGasAmount: ENCRYPTED_E2E_DEFAULT_MAX_GAS,
     ...extra,
   };

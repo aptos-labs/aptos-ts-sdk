@@ -1,7 +1,7 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { AccountAddress, Aptos, AptosConfig, Network } from "../../src";
+import { AccountAddress, Aptos, AptosConfig, Network } from "../../src/index.js";
 
 describe("ANS owner address normalization", () => {
   const requests: any[] = [];

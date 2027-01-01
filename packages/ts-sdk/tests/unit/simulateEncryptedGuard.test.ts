@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, test } from "vitest";
-import { AccountAddress } from "../../src/core";
-import { BIBECiphertext, Ciphertext } from "../../src/core/crypto/encryption/ciphertext";
-import { SymmetricCiphertext, SymmetricKey } from "../../src/core/crypto/encryption/symmetric";
+import { AccountAddress } from "../../src/core/index.js";
+import { BIBECiphertext, Ciphertext } from "../../src/core/crypto/encryption/ciphertext.js";
+import { SymmetricCiphertext, SymmetricKey } from "../../src/core/crypto/encryption/symmetric.js";
 import {
   assertSimulatableTransaction,
   ENCRYPTED_TRANSACTION_SIMULATION_NOT_SUPPORTED_MESSAGE,
-} from "../../src/internal/transactionSubmission";
+} from "../../src/internal/transactionSubmission.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
-import { ChainId } from "../../src/transactions/instances/chainId";
-import { RawTransaction } from "../../src/transactions/instances/rawTransaction";
-import { SimpleTransaction } from "../../src/transactions/instances/simpleTransaction";
+import { ChainId } from "../../src/transactions/instances/chainId.js";
+import { RawTransaction } from "../../src/transactions/instances/rawTransaction.js";
+import { SimpleTransaction } from "../../src/transactions/instances/simpleTransaction.js";
 import {
   TransactionExtraConfigV1,
   TransactionPayloadEncryptedPayload,
-} from "../../src/transactions/instances/transactionPayload";
-import { MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE } from "../../src/utils/const";
+} from "../../src/transactions/instances/transactionPayload.js";
+import { MIN_ENCRYPTED_TXN_GAS_UNIT_PRICE } from "../../src/utils/const.js";
 
 function makeStubCiphertext(): Ciphertext {
   const vk = new Uint8Array(32);

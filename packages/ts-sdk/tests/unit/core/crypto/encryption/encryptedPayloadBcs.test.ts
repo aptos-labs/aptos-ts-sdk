@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, test } from "vitest";
-import { Deserializer } from "../../../../../src/bcs/deserializer";
-import { Serializer } from "../../../../../src/bcs/serializer";
-import { AccountAddress, AuthenticationKey } from "../../../../../src/core";
-import { Identifier } from "../../../../../src/transactions/instances/identifier";
-import { ModuleId } from "../../../../../src/transactions/instances/moduleId";
+import { Deserializer } from "../../../../../src/bcs/deserializer.js";
+import { Serializer } from "../../../../../src/bcs/serializer.js";
+import { AccountAddress, AuthenticationKey } from "../../../../../src/core/index.js";
+import { Identifier } from "../../../../../src/transactions/instances/identifier.js";
+import { ModuleId } from "../../../../../src/transactions/instances/moduleId.js";
 import {
   ClaimedEntryFunction,
   DecryptedPlaintext,
   PayloadAssociatedData,
-} from "../../../../../src/transactions/instances/encryptedPayload";
+} from "../../../../../src/transactions/instances/encryptedPayload.js";
 import {
   EntryFunction,
   TransactionExecutableEntryFunction,
@@ -19,9 +19,9 @@ import {
   TransactionExtraConfigV1,
   TransactionPayload,
   TransactionPayloadEncryptedPayload,
-} from "../../../../../src/transactions/instances/transactionPayload";
-import { Ciphertext, BIBECiphertext } from "../../../../../src/core/crypto/encryption/ciphertext";
-import { SymmetricKey, SymmetricCiphertext } from "../../../../../src/core/crypto/encryption/symmetric";
+} from "../../../../../src/transactions/instances/transactionPayload.js";
+import { Ciphertext, BIBECiphertext } from "../../../../../src/core/crypto/encryption/ciphertext.js";
+import { SymmetricKey, SymmetricCiphertext } from "../../../../../src/core/crypto/encryption/symmetric.js";
 import { bls12_381 } from "@noble/curves/bls12-381.js";
 
 function makeStubCiphertext(): Ciphertext {

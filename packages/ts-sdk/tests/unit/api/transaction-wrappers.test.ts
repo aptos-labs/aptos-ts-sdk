@@ -132,7 +132,7 @@ describe("api/Transaction wrappers", () => {
   });
 
   it("publishPackageTransaction forwards args", async () => {
-    const account = Account.generate();
+    const account = Account.generate().accountAddress;
     await api.publishPackageTransaction({
       account,
       metadataBytes: "0x01",
@@ -220,7 +220,7 @@ describe("api/Transaction wrappers", () => {
 
   it("batchTransactionsForSingleAccount delegates to batch.forSingleAccount", async () => {
     const sender = Account.generate();
-    const data = [{ function: "0x1::aptos_account::transfer", functionArguments: ["0x2", 1] }];
+    const data = [{ function: "0x1::aptos_account::transfer" as const, functionArguments: ["0x2", 1] }];
     const forSingleAccount = vi.spyOn(api.batch, "forSingleAccount").mockImplementation(() => undefined);
 
     await api.batchTransactionsForSingleAccount({ sender, data });

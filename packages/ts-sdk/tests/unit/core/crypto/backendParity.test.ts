@@ -47,7 +47,7 @@ import {
   createNodeMlDsa44Backend,
   mlDsa44Backend,
   type MlDsa44Backend,
-  type NodeMlDsaCryptoLike,
+  type NodeMlDsa44CryptoLike,
   probeNodeMlDsa44,
 } from "../../../../src/core/crypto/mlDsa44Backend.js";
 import {
@@ -780,7 +780,7 @@ function strictMlDsa44Fallback(): MlDsa44Backend {
 }
 
 describe.skipIf(!hasNativeMlDsa44)("ML-DSA-44: native node:crypto vs noble", () => {
-  const mlDsaNc = nodeCryptoModule as unknown as NodeMlDsaCryptoLike;
+  const mlDsaNc = nodeCryptoModule as unknown as NodeMlDsa44CryptoLike;
   const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "../../fixtures/ml_dsa_44_vectors.json"), "utf-8"));
   const v = fixture.signature_vector;
   const vectorPk = Uint8Array.from(Buffer.from(v.public_key_hex, "hex"));
@@ -836,7 +836,7 @@ describe.skipIf(!hasNativeMlDsa44)("ML-DSA-44: native node:crypto vs noble", () 
   });
 
   it("verifies natively with SPKI DER key import (Node.js 24.8 - 24.14) and agrees with noble", () => {
-    const derOnly: NodeMlDsaCryptoLike = {
+    const derOnly: NodeMlDsa44CryptoLike = {
       createPublicKey: (input) => {
         if (input.format === "raw-public") throw new Error("raw-public unsupported");
         return mlDsaNc.createPublicKey(input);
@@ -850,7 +850,7 @@ describe.skipIf(!hasNativeMlDsa44)("ML-DSA-44: native node:crypto vs noble", () 
 
 describe("ML-DSA-44 native capability probe", () => {
   it("reports unsupported when OpenSSL imports the key untyped (Node.js 22 behavior)", () => {
-    const untyped: NodeMlDsaCryptoLike = {
+    const untyped: NodeMlDsa44CryptoLike = {
       createPublicKey: (input) => {
         if (input.format === "raw-public") throw new Error("raw-public unsupported");
         return { asymmetricKeyType: undefined };
@@ -872,6 +872,6 @@ describe("ML-DSA-44 native capability probe", () => {
   });
 
   it.runIf(!hasNativeMlDsa44)("reports unsupported on this runtime's real node:crypto", () => {
-    expect(probeNodeMlDsa44(nodeCryptoModule as unknown as NodeMlDsaCryptoLike)).toBe("unsupported");
+    expect(probeNodeMlDsa44(nodeCryptoModule as unknown as NodeMlDsa44CryptoLike)).toBe("unsupported");
   });
 });

@@ -241,7 +241,7 @@ describe("transactions/authenticator/account — abstraction variant", () => {
   });
 
   it("rejects invalid function info at construction", () => {
-    expect(() => new AccountAuthenticatorAbstraction("not-a-function", digest, signature)).toThrow(
+    expect(() => new AccountAuthenticatorAbstraction("not-a-function" as never, digest, signature)).toThrow(
       /Invalid function info/,
     );
   });

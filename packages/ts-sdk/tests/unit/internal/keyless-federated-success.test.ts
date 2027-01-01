@@ -12,6 +12,7 @@ vi.mock("../../../src/internal/transactionSubmission.js", () => ({
 }));
 
 import { generateTransaction } from "../../../src/internal/transactionSubmission.js";
+import type { MoveString, MoveVector } from "../../../src/bcs/serializable/moveStructs.js";
 import { updateFederatedKeylessJwkSetTransaction } from "../../../src/internal/keyless.js";
 
 const mockGenerateTransaction = generateTransaction as MockedFunction<typeof generateTransaction>;
@@ -23,7 +24,7 @@ describe("updateFederatedKeylessJwkSetTransaction — success path", () => {
 
   beforeEach(() => {
     mockGenerateTransaction.mockReset();
-    mockGenerateTransaction.mockResolvedValue(txn);
+    mockGenerateTransaction.mockResolvedValue(txn as never);
   });
 
   afterEach(() => {
@@ -53,12 +54,13 @@ describe("updateFederatedKeylessJwkSetTransaction — success path", () => {
     expect(call.aptosConfig).toBe(aptosConfig);
     expect(call.sender?.toString()).toBe(sender.accountAddress.toString());
     expect(call).toEqual(expect.objectContaining({ withFeePayer: true }));
-    expect(call.data.function).toBe("0x1::jwks::update_federated_jwk_set");
-    expect(call.data.functionArguments[0]).toBe("https://example.com");
-    expect(call.data.functionArguments[1].values.map((v: { value: string }) => v.value)).toEqual(["kid-1"]);
-    expect(call.data.functionArguments[2].values.map((v: { value: string }) => v.value)).toEqual(["RS256"]);
-    expect(call.data.functionArguments[3].values.map((v: { value: string }) => v.value)).toEqual(["AQAB"]);
-    expect(call.data.functionArguments[4].values.map((v: { value: string }) => v.value)).toEqual(["modulus"]);
+    const data = call.data as { function: string; functionArguments: [string, ...MoveVector<MoveString>[]] };
+    expect(data.function).toBe("0x1::jwks::update_federated_jwk_set");
+    expect(data.functionArguments[0]).toBe("https://example.com");
+    expect(data.functionArguments[1].values.map((v) => v.value)).toEqual(["kid-1"]);
+    expect(data.functionArguments[2].values.map((v) => v.value)).toEqual(["RS256"]);
+    expect(data.functionArguments[3].values.map((v) => v.value)).toEqual(["AQAB"]);
+    expect(data.functionArguments[4].values.map((v) => v.value)).toEqual(["modulus"]);
   });
 
   it("uses the Firebase JWKS endpoint when iss matches the Firebase pattern", async () => {

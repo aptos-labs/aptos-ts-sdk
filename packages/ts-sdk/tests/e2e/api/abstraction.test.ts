@@ -72,7 +72,7 @@ describe("abstraction api", () => {
       const alice = Ed25519Account.generate();
       const recipient = Ed25519Account.generate();
       const deployer = Ed25519Account.generate();
-      const authenticationFunction = `${deployer.accountAddress}::any_authenticator::authenticate`;
+      const authenticationFunction = `${deployer.accountAddress}::any_authenticator::authenticate` as const;
 
       beforeAll(async () => {
         await aptos.fundAccount({ accountAddress: alice.accountAddress, amount: FUND_AMOUNT });
@@ -131,7 +131,7 @@ describe("abstraction api", () => {
       const alice = Ed25519Account.generate();
       const recipient = Ed25519Account.generate();
       const deployer = Ed25519Account.generate();
-      const authenticationFunction = `${deployer.accountAddress}::hello_world_authenticator::authenticate`;
+      const authenticationFunction = `${deployer.accountAddress}::hello_world_authenticator::authenticate` as const;
 
       beforeAll(async () => {
         await aptos.fundAccount({ accountAddress: alice.accountAddress, amount: FUND_AMOUNT });

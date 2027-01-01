@@ -155,7 +155,7 @@ describe("remoteAbi async conversion (checkOrConvertArgumentWithABI / parseArgAs
     for (const t of ["u8", "u16", "u32", "u64", "u128", "u256", "i8", "i16", "i32", "i64", "i128", "i256"]) {
       const result = await convertAsync(null, `0x1::option::Option<${t}>`);
       expect(result).toBeInstanceOf(MoveOption);
-      expect(result.value).toBeUndefined();
+      expect((result as MoveOption<Bool>).value).toBeUndefined();
     }
     // Unknown inner type falls through to the MoveString placeholder
     expect(await convertAsync(null, "0x1::option::Option<0x1::string::String>")).toEqual(new MoveOption(null));

@@ -62,7 +62,9 @@ describe("internal/keyless.deriveKeylessAccount", () => {
       jwt: keylessTestObject.JWT,
       ephemeralKeyPair: EPHEMERAL_KEY_PAIR,
       pepper: keylessTestObject.pepper,
-      proofFetchCallback: (status) => statuses.push(status.status),
+      proofFetchCallback: async (status) => {
+        statuses.push(status.status);
+      },
     });
 
     expect(account).toBeInstanceOf(KeylessAccount);

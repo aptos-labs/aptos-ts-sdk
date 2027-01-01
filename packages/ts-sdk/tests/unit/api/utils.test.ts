@@ -40,7 +40,7 @@ describe("api/utils.waitForIndexerOnVersion", () => {
   it("is a no-op when minimumLedgerVersion is omitted", async () => {
     await waitForIndexerOnVersion({
       config,
-      processorType: ProcessorType.ACCOUNT_TRANSACTIONS_PROCESSOR,
+      processorType: ProcessorType.ACCOUNT_TRANSACTION_PROCESSOR,
     });
 
     expect(mockedWaitForIndexer).not.toHaveBeenCalled();

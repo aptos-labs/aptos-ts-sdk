@@ -60,7 +60,7 @@ import {
   generateTransactionPayloadWithABI,
   generateViewFunctionPayload,
 } from "../../../src/transactions/transactionBuilder/transactionBuilder.js";
-import type { FunctionABI } from "../../../src/transactions/types.js";
+import type { FunctionABI, ViewFunctionABI } from "../../../src/transactions/types.js";
 import { TypeTagAddress, TypeTagU64 } from "../../../src/transactions/typeTag/index.js";
 import { ModuleId } from "../../../src/transactions/instances/moduleId.js";
 import { Identifier } from "../../../src/transactions/instances/identifier.js";
@@ -228,7 +228,7 @@ describe("transactionBuilder/transactionBuilder", () => {
           aptosConfig,
           sender: sender.accountAddress,
           payload: makeEntryPayload(),
-          options: { replayProtectionNonce: 1, accountSequenceNumber: 2 },
+          options: { replayProtectionNonce: 1, accountSequenceNumber: 2 } as never,
         }),
       ).rejects.toThrow(/Cannot specify both replayProtectionNonce and accountSequenceNumber/);
     });
@@ -503,9 +503,10 @@ describe("transactionBuilder/transactionBuilder", () => {
   });
 
   describe("generateViewFunctionPayloadWithABI", () => {
-    const viewAbi: FunctionABI = {
+    const viewAbi: ViewFunctionABI = {
       typeParameters: [],
       parameters: [],
+      returnTypes: [],
     };
 
     it("throws on type-argument and function-argument mismatches", () => {

@@ -51,7 +51,7 @@ import {
 function createLegacySerializer(): Serializer {
   const serializer = new Serializer();
   // Remove the serializeAsBytes method to simulate an older Serializer
-  (serializer as Record<string, unknown>).serializeAsBytes = undefined;
+  (serializer as unknown as Record<string, unknown>).serializeAsBytes = undefined;
   return serializer;
 }
 

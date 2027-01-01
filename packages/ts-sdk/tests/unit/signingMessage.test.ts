@@ -7,7 +7,9 @@ import {
   AccountAddress,
   ChainId,
   EntryFunction,
+  MultiAgentTransaction,
   RawTransaction,
+  SimpleTransaction,
   TransactionPayloadEntryFunction,
 } from "../../src/index.js";
 import { Serializer } from "../../src/bcs/index.js";
@@ -64,32 +66,24 @@ describe("deriveTransactionType", () => {
   const rawTransaction = makeRawTransaction();
 
   it("returns FeePayerRawTransaction when feePayerAddress is set", () => {
-    const derived = deriveTransactionType({
-      rawTransaction,
-      feePayerAddress: AccountAddress.A,
-    });
+    const derived = deriveTransactionType(new SimpleTransaction(rawTransaction, AccountAddress.A));
     expect(derived).toBeInstanceOf(FeePayerRawTransaction);
   });
 
   it("returns MultiAgentRawTransaction when only secondarySignerAddresses is set", () => {
-    const derived = deriveTransactionType({
-      rawTransaction,
-      secondarySignerAddresses: [AccountAddress.A],
-    });
+    const derived = deriveTransactionType(new MultiAgentTransaction(rawTransaction, [AccountAddress.A]));
     expect(derived).toBeInstanceOf(MultiAgentRawTransaction);
   });
 
   it("returns the raw transaction itself when neither is set", () => {
-    const derived = deriveTransactionType({ rawTransaction });
+    const derived = deriveTransactionType(new SimpleTransaction(rawTransaction));
     expect(derived).toBe(rawTransaction);
   });
 
   it("prefers FeePayerRawTransaction over MultiAgentRawTransaction when both are set", () => {
-    const derived = deriveTransactionType({
-      rawTransaction,
-      feePayerAddress: AccountAddress.A,
-      secondarySignerAddresses: [AccountAddress.A],
-    });
+    const derived = deriveTransactionType(
+      new MultiAgentTransaction(rawTransaction, [AccountAddress.A], AccountAddress.A),
+    );
     expect(derived).toBeInstanceOf(FeePayerRawTransaction);
   });
 });
@@ -98,25 +92,19 @@ describe("generateSigningMessageForTransaction", () => {
   const rawTransaction = makeRawTransaction();
 
   it("uses the RawTransaction salt for a vanilla transaction", () => {
-    const out = generateSigningMessageForTransaction({ rawTransaction });
+    const out = generateSigningMessageForTransaction(new SimpleTransaction(rawTransaction));
     const expectedPrefix = sha3_256(new TextEncoder().encode(RAW_TRANSACTION_SALT));
     expect(out.subarray(0, expectedPrefix.length)).toEqual(expectedPrefix);
   });
 
   it("uses the RawTransactionWithData salt for a fee-payer transaction", () => {
-    const out = generateSigningMessageForTransaction({
-      rawTransaction,
-      feePayerAddress: AccountAddress.A,
-    });
+    const out = generateSigningMessageForTransaction(new SimpleTransaction(rawTransaction, AccountAddress.A));
     const expectedPrefix = sha3_256(new TextEncoder().encode(RAW_TRANSACTION_WITH_DATA_SALT));
     expect(out.subarray(0, expectedPrefix.length)).toEqual(expectedPrefix);
   });
 
   it("uses the RawTransactionWithData salt for a multi-agent transaction", () => {
-    const out = generateSigningMessageForTransaction({
-      rawTransaction,
-      secondarySignerAddresses: [AccountAddress.A],
-    });
+    const out = generateSigningMessageForTransaction(new MultiAgentTransaction(rawTransaction, [AccountAddress.A]));
     const expectedPrefix = sha3_256(new TextEncoder().encode(RAW_TRANSACTION_WITH_DATA_SALT));
     expect(out.subarray(0, expectedPrefix.length)).toEqual(expectedPrefix);
   });

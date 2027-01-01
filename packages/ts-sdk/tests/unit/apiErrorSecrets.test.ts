@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { inspect } from "node:util";
-import { AptosApiError, AptosConfig, ClientRequest, ClientResponse, Network } from "../../src";
-import { aptosRequest } from "../../src/client/core";
-import { AptosApiType } from "../../src/utils/const";
+import { AptosApiError, AptosConfig, ClientRequest, ClientResponse, Network } from "../../src/index.js";
+import { aptosRequest } from "../../src/client/core.js";
+import { AptosApiType } from "../../src/utils/const.js";
 
 const NODE_URL = "https://api.testnet.aptoslabs.com/v1";
 const PEPPER_URL = "https://api.testnet.aptoslabs.com/keyless/pepper/v0";

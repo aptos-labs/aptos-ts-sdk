@@ -9,7 +9,7 @@ import {
   g1ToBytes,
   g2ToBytes,
   weierstrassEquation,
-} from "../../../../../src/core/crypto/encryption/curveSerialization";
+} from "../../../../../src/core/crypto/encryption/curveSerialization.js";
 
 /**
  * Parity tests for aptos-core/crates/aptos-batch-encryption/src/tests/typescript/curve_serialization.rs.

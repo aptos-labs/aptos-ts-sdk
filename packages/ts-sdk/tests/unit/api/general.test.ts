@@ -110,7 +110,7 @@ describe("api/general (General)", () => {
 
   it("viewJson forwards payload + options + aptosConfig", async () => {
     mocked.viewJson.mockResolvedValue(["x"] as never);
-    const payload = { function: "0x1::chain_id::get" };
+    const payload = { function: "0x1::chain_id::get" as const };
     await api.viewJson({ payload, options: { ledgerVersion: 1 } });
 
     expect(mocked.viewJson).toHaveBeenCalledWith({

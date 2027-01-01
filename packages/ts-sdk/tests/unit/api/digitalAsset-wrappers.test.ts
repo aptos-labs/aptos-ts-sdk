@@ -209,13 +209,14 @@ describe("api/DigitalAsset", () => {
     );
   });
 
-  it("createCollectionTransaction forwards sender + options", async () => {
-    const options = { description: "desc", name: COLLECTION, uri: "https://x" };
-    const result = await api.createCollectionTransaction({ sender, options, withFeePayer: true });
+  it("createCollectionTransaction forwards creator + options", async () => {
+    const options = { maxGasAmount: 1000 };
+    const collection = { creator: sender, description: "desc", name: COLLECTION, uri: "https://x" };
+    const result = await api.createCollectionTransaction({ ...collection, options, withFeePayer: true });
     expect(result).toBe(SENTINEL);
     expect(createCollectionTransaction).toHaveBeenCalledWith({
       aptosConfig: config,
-      sender,
+      ...collection,
       options,
       withFeePayer: true,
     });
@@ -223,7 +224,7 @@ describe("api/DigitalAsset", () => {
 
   it("mintDigitalAssetTransaction forwards args", async () => {
     await api.mintDigitalAssetTransaction({
-      sender,
+      creator: sender,
       collection: COLLECTION,
       description: "d",
       name: "n",
@@ -231,7 +232,7 @@ describe("api/DigitalAsset", () => {
       withFeePayer: true,
     });
     expect(mintDigitalAssetTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ aptosConfig: config, sender, collection: COLLECTION, withFeePayer: true }),
+      expect.objectContaining({ aptosConfig: config, creator: sender, collection: COLLECTION, withFeePayer: true }),
     );
   });
 
@@ -256,7 +257,7 @@ describe("api/DigitalAsset", () => {
 
   it("mintSoulBoundTransaction forwards args", async () => {
     await api.mintSoulBoundTransaction({
-      sender,
+      account: sender,
       collection: COLLECTION,
       description: "d",
       name: "n",
@@ -265,34 +266,42 @@ describe("api/DigitalAsset", () => {
       withFeePayer: true,
     });
     expect(mintSoulBoundTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ aptosConfig: config, sender, withFeePayer: true }),
+      expect.objectContaining({ aptosConfig: config, account: sender, withFeePayer: true }),
     );
   });
 
   it("burnDigitalAssetTransaction forwards args", async () => {
-    await api.burnDigitalAssetTransaction({ sender, digitalAssetAddress: TOKEN, withFeePayer: true });
+    await api.burnDigitalAssetTransaction({ creator: sender, digitalAssetAddress: TOKEN, withFeePayer: true });
     expect(burnDigitalAssetTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ aptosConfig: config, sender, digitalAssetAddress: TOKEN, withFeePayer: true }),
+      expect.objectContaining({ aptosConfig: config, creator: sender, digitalAssetAddress: TOKEN, withFeePayer: true }),
     );
   });
 
   it("freezeDigitalAssetTransaferTransaction forwards args (typo preserved in API)", async () => {
-    await api.freezeDigitalAssetTransaferTransaction({ sender, digitalAssetAddress: TOKEN, withFeePayer: true });
+    await api.freezeDigitalAssetTransaferTransaction({
+      creator: sender,
+      digitalAssetAddress: TOKEN,
+      withFeePayer: true,
+    });
     expect(freezeDigitalAssetTransferTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ aptosConfig: config, sender, digitalAssetAddress: TOKEN, withFeePayer: true }),
+      expect.objectContaining({ aptosConfig: config, creator: sender, digitalAssetAddress: TOKEN, withFeePayer: true }),
     );
   });
 
   it("unfreezeDigitalAssetTransaferTransaction forwards args", async () => {
-    await api.unfreezeDigitalAssetTransaferTransaction({ sender, digitalAssetAddress: TOKEN, withFeePayer: true });
+    await api.unfreezeDigitalAssetTransaferTransaction({
+      creator: sender,
+      digitalAssetAddress: TOKEN,
+      withFeePayer: true,
+    });
     expect(unfreezeDigitalAssetTransferTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ aptosConfig: config, sender, withFeePayer: true }),
+      expect.objectContaining({ aptosConfig: config, creator: sender, withFeePayer: true }),
     );
   });
 
   it("setDigitalAssetDescriptionTransaction forwards args", async () => {
     await api.setDigitalAssetDescriptionTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       description: "new",
       withFeePayer: true,
@@ -304,7 +313,7 @@ describe("api/DigitalAsset", () => {
 
   it("setDigitalAssetNameTransaction forwards args", async () => {
     await api.setDigitalAssetNameTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       name: "new",
       withFeePayer: true,
@@ -316,7 +325,7 @@ describe("api/DigitalAsset", () => {
 
   it("setDigitalAssetURITransaction forwards args", async () => {
     await api.setDigitalAssetURITransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       uri: "https://new",
       withFeePayer: true,
@@ -328,7 +337,7 @@ describe("api/DigitalAsset", () => {
 
   it("addDigitalAssetPropertyTransaction forwards args", async () => {
     await api.addDigitalAssetPropertyTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       propertyKey: "k",
       propertyType: "STRING",
@@ -342,9 +351,11 @@ describe("api/DigitalAsset", () => {
 
   it("removeDigitalAssetPropertyTransaction forwards args", async () => {
     await api.removeDigitalAssetPropertyTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       propertyKey: "k",
+      propertyType: "STRING",
+      propertyValue: "v",
       withFeePayer: true,
     });
     expect(removeDigitalAssetPropertyTransaction).toHaveBeenCalledWith(
@@ -354,7 +365,7 @@ describe("api/DigitalAsset", () => {
 
   it("updateDigitalAssetPropertyTransaction forwards args", async () => {
     await api.updateDigitalAssetPropertyTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       propertyKey: "k",
       propertyType: "STRING",
@@ -368,24 +379,24 @@ describe("api/DigitalAsset", () => {
 
   it("addDigitalAssetTypedPropertyTransaction forwards args", async () => {
     await api.addDigitalAssetTypedPropertyTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       propertyKey: "k",
-      propertyType: "u64",
+      propertyType: "U64",
       propertyValue: 1,
       withFeePayer: true,
     });
     expect(addDigitalAssetTypedPropertyTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ aptosConfig: config, propertyType: "u64", withFeePayer: true }),
+      expect.objectContaining({ aptosConfig: config, propertyType: "U64", withFeePayer: true }),
     );
   });
 
   it("updateDigitalAssetTypedPropertyTransaction forwards args", async () => {
     await api.updateDigitalAssetTypedPropertyTransaction({
-      sender,
+      creator: sender,
       digitalAssetAddress: TOKEN,
       propertyKey: "k",
-      propertyType: "u64",
+      propertyType: "U64",
       propertyValue: 2,
       withFeePayer: true,
     });

@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { createMockClient } from "../../helpers/mockClient.js";
 import { Account } from "../../../src/account/Account.js";
+import type { Ed25519Account } from "../../../src/account/Ed25519Account.js";
 import { deriveAccountFromPrivateKey, deriveOwnedAccountsFromSigner } from "../../../src/internal/account.js";
 import { Ed25519PrivateKey } from "../../../src/core/crypto/ed25519.js";
 
@@ -47,7 +48,7 @@ describe("internal/account derive* helpers", () => {
       privateKey,
     });
 
-    expect(account.privateKey.toString()).toBe(privateKey.toString());
+    expect((account as Ed25519Account).privateKey.toString()).toBe(privateKey.toString());
   });
 
   it("deriveAccountFromPrivateKey throws when throwIfNoAccountFound is true and none exist", async () => {
@@ -149,7 +150,7 @@ describe("internal/account derive* helpers", () => {
     });
 
     expect(derived.accountAddress.toString()).toBe(account.accountAddress.toString());
-    expect(derived.privateKey.toString()).toBe(account.privateKey.toString());
+    expect((derived as Ed25519Account).privateKey.toString()).toBe(account.privateKey.toString());
   });
 
   it("deriveOwnedAccountsFromSigner with a KeylessAccount queries owned accounts", async () => {

@@ -3,8 +3,8 @@
 
 import { bls12_381 } from "@noble/curves/bls12-381.js";
 import { describe, expect, test } from "vitest";
-import { g2ToBytes } from "../../../../../src/core/crypto/encryption/curveSerialization";
-import { hashG2Element, ID_HASH_DST } from "../../../../../src/core/crypto/encryption/symmetric";
+import { g2ToBytes } from "../../../../../src/core/crypto/encryption/curveSerialization.js";
+import { hashG2Element, ID_HASH_DST } from "../../../../../src/core/crypto/encryption/symmetric.js";
 
 /**
  * Guards alignment with aptos-core:

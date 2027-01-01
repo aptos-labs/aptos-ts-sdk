@@ -1,16 +1,16 @@
 // Copyright © Aptos Foundation
 // SPDX-License-Identifier: Apache-2.0
 
-import { AptosConfig, Network } from "../../src";
+import { AptosConfig, Network } from "../../src/index.js";
 import {
   StructEnumArgumentParser,
   MoveStructArgument,
   MoveEnumArgument,
-} from "../../src/transactions/transactionBuilder/structEnumParser";
-import { TypeTagStruct } from "../../src/transactions/typeTag";
-import { parseTypeTag } from "../../src/transactions/typeTag/parser";
-import * as accountModule from "../../src/internal/account";
-import { Serializer } from "../../src/bcs/serializer";
+} from "../../src/transactions/transactionBuilder/structEnumParser.js";
+import { TypeTagStruct } from "../../src/transactions/typeTag/index.js";
+import { parseTypeTag } from "../../src/transactions/typeTag/parser.js";
+import * as accountModule from "../../src/internal/account.js";
+import { Serializer } from "../../src/bcs/serializer.js";
 
 // Mock the getModule function
 vi.mock("../../src/internal/account");

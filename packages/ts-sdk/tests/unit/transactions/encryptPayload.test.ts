@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { vi, describe, test, expect, beforeEach, type MockedFunction } from "vitest";
-import { AptosConfig, Network } from "../../../src";
-import { AccountAddress, AuthenticationKey } from "../../../src/core";
-import { EntryFunction, TransactionPayloadEntryFunction } from "../../../src/transactions/instances/transactionPayload";
-import { ClaimedEntryFunction, PayloadAssociatedData } from "../../../src/transactions/instances/encryptedPayload";
-import { buildEncryptedPayload } from "../../../src/transactions/transactionBuilder/encryptPayload";
-import { fetchAndCacheEncryptionKey } from "../../../src/internal/encryptionKey";
-import * as accountModule from "../../../src/internal/account";
+import { AptosConfig, Network } from "../../../src/index.js";
+import { AccountAddress, AuthenticationKey } from "../../../src/core/index.js";
+import {
+  EntryFunction,
+  TransactionPayloadEntryFunction,
+} from "../../../src/transactions/instances/transactionPayload.js";
+import { ClaimedEntryFunction, PayloadAssociatedData } from "../../../src/transactions/instances/encryptedPayload.js";
+import { buildEncryptedPayload } from "../../../src/transactions/transactionBuilder/encryptPayload.js";
+import { fetchAndCacheEncryptionKey } from "../../../src/internal/encryptionKey.js";
+import * as accountModule from "../../../src/internal/account.js";
 
 vi.mock("../../../src/internal/encryptionKey", () => ({
   fetchAndCacheEncryptionKey: vi.fn(),
