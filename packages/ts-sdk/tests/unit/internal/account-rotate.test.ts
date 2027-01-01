@@ -21,7 +21,7 @@ const mockedGenerateTransaction = generateTransaction as MockedFunction<typeof g
 describe("internal/account rotateAuthKey*", () => {
   beforeEach(() => {
     mockedGenerateTransaction.mockReset();
-    mockedGenerateTransaction.mockResolvedValue(new SimpleTransaction({} as never));
+    mockedGenerateTransaction.mockResolvedValue(new SimpleTransaction({} as never) as never);
   });
 
   it("rotateAuthKey with toNewPrivateKey builds a rotate_authentication_key transaction", async () => {
@@ -111,6 +111,30 @@ describe("internal/account rotateAuthKey*", () => {
         data: expect.objectContaining({ function: "0x1::account::rotate_authentication_key" }),
       }),
     );
+  });
+
+  it("rotateAuthKey signs the proof over an explicit accountSequenceNumber", async () => {
+    const proofFor = async (sequenceOnChain: string, accountSequenceNumber?: number) => {
+      const mock = createMockClient();
+      mockedGenerateTransaction.mockClear();
+      mock.enqueue({
+        data: { sequence_number: sequenceOnChain, authentication_key: fromAccount.accountAddress.toString() },
+      });
+      await rotateAuthKey({
+        aptosConfig: mock.config,
+        fromAccount,
+        toNewPrivateKey: new Ed25519PrivateKey(new Uint8Array(32).fill(9)),
+        options: { accountSequenceNumber },
+      });
+      const data = mockedGenerateTransaction.mock.calls[0][0].data as { functionArguments: unknown[] };
+      return JSON.stringify(data.functionArguments);
+    };
+    const fromAccount = Account.fromPrivateKey({ privateKey: new Ed25519PrivateKey(new Uint8Array(32).fill(8)) });
+
+    // The transaction executes with sequence number 5 in both cases, so the proof must be the same.
+    expect(await proofFor("3", 5)).toBe(await proofFor("5"));
+    expect(await proofFor("3", 0)).toBe(await proofFor("0"));
+    expect(await proofFor("3", 5)).not.toBe(await proofFor("3"));
   });
 
   it("rotateAuthKey throws on invalid arguments", async () => {

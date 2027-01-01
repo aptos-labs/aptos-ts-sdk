@@ -27,6 +27,10 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 - Fetch the keyless JWKs once more when the cached ones do not contain the token's issuer or key, so that sign-in works right after an issuer rotates its keys instead of failing until the cache expires.
 - Read ANS expiration timestamps from the indexer as UTC. Previously they were read as local time, which shifted the expiration status by the machine's UTC offset.
 - Registering an ANS subdomain now reports network and rate limit errors of the domain lookup instead of "The domain does not exist".
+- `rotateAuthKey` now signs the rotation proof over `options.accountSequenceNumber` when it is set, instead of the on-chain sequence number, which made the transaction abort.
+- `getAccountsForPublicKey` no longer lists an account twice when it is both the default account and returned by the auth key lookup.
+- `getAccountCoinAmount` adds up the coin and paired fungible asset balances, finds the paired asset of coin types whose address has leading zeros, and recognises the APT metadata address.
+- `getCollectionData` and the functions based on it no longer modify the caller's `where` filter.
 
 # 8.1.0 (2026-12-25)
 

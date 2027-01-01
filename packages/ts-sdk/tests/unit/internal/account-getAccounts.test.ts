@@ -50,6 +50,32 @@ describe("internal/account.getAccountsForPublicKey", () => {
     expect(result[0].lastTransactionVersion).toBe(12);
   });
 
+  it("lists an account once when the auth key lookup returns its default address too", async () => {
+    const mock = createMockClient();
+    const account = Account.generate({ scheme: SigningSchemeInput.Secp256k1Ecdsa });
+    const address = account.accountAddress.toString();
+    mock.setResponder((req) => {
+      if (req.url.includes("/transactions")) return { data: [{ version: "12", hash: "0x1" }] };
+      if (req.url.includes("/resource/")) {
+        return { data: { type: "x", data: { sequence_number: "1", authentication_key: address } } };
+      }
+      const query = (req.body as { query?: string } | undefined)?.query ?? "";
+      if (query.includes("auth_key_account_addresses")) {
+        const row = {
+          auth_key: address,
+          account_address: address,
+          last_transaction_version: 12,
+          is_auth_key_used: true,
+        };
+        return { data: { data: { auth_key_account_addresses: [row] } } };
+      }
+      return { data: { data: { public_key_auth_keys: [], current_objects: [] } } };
+    });
+
+    const result = await getAccountsForPublicKey({ aptosConfig: mock.config, publicKey: account.publicKey });
+    expect(result.map((r) => r.accountAddress.toString())).toEqual([address]);
+  });
+
   it("does not query owned objects when the account resource exists, even if current_objects would fail", async () => {
     const mock = createMockClient();
     // Secp256k1 has a single public-key form, so discovery does not also probe a legacy Ed25519 address.

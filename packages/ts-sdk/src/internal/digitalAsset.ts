@@ -396,7 +396,7 @@ export async function getCollectionData(args: {
 }): Promise<GetCollectionDataResponse> {
   const { aptosConfig, options } = args;
 
-  const whereCondition: any = options?.where;
+  const whereCondition: any = { ...options?.where };
 
   if (options?.tokenStandard) {
     whereCondition.token_standard = { _eq: options?.tokenStandard ?? "v2" };

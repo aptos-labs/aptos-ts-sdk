@@ -79,11 +79,10 @@ import { Secp256k1PrivateKey } from "../core/crypto/secp256k1.js";
 import { Ed25519PrivateKey } from "../core/crypto/ed25519.js";
 import { isRegisteredSingleKeyPrivateKey } from "../core/crypto/singleKeySchemeRegistry.js";
 import { AuthenticationKey } from "../core/authenticationKey.js";
-import { createObjectAddress } from "../core/account/utils/address.js";
 import { Hex } from "../core/hex.js";
 import { CurrentFungibleAssetBalancesBoolExp } from "../types/generated/types.js";
 import { getTableItem } from "./table.js";
-import { APTOS_COIN } from "../utils/index.js";
+import { APTOS_COIN, pairedFaMetadataAddress } from "../utils/index.js";
 import { endpointCacheKey, memoizeAsync } from "../utils/memoize.js";
 import { AptosApiError } from "../errors/index.js";
 import { Deserializer, U8, MoveVector } from "../bcs/index.js";
@@ -682,15 +681,11 @@ export async function getAccountCoinAmount(args: {
     faAddress = AccountAddress.from(faMetadataAddress).toStringLong();
   } else if (coinType !== undefined && faMetadataAddress === undefined) {
     // TODO Move to a separate function as defined in the AIP for coin migration
-    if (coinType === APTOS_COIN) {
-      faAddress = AccountAddress.A.toStringLong();
-    } else {
-      faAddress = createObjectAddress(AccountAddress.A, coinType).toStringLong();
-    }
+    faAddress = pairedFaMetadataAddress(coinType as `0x${string}::${string}::${string}`).toStringLong();
   } else if (coinType === undefined && faMetadataAddress !== undefined) {
     const addr = AccountAddress.from(faMetadataAddress);
     faAddress = addr.toStringLong();
-    if (addr === AccountAddress.A) {
+    if (addr.equals(AccountAddress.A)) {
       coinAssetType = APTOS_COIN;
     }
     // The paired CoinType should be populated outside of this function in another
@@ -714,9 +709,8 @@ export async function getAccountCoinAmount(args: {
     },
   });
 
-  // commonjs (aka cjs) doesn't handle Nullish Coalescing for some reason
-  // might be because of how ts infer the graphql generated scheme type
-  return data[0] ? data[0].amount : 0;
+  // An account can hold the same asset both as a coin and as its paired fungible asset
+  return data.reduce((total, balance) => total + Number(balance.amount ?? 0), 0);
 }
 
 /**
@@ -1109,7 +1103,8 @@ async function rotateAuthKeyWithChallenge(
   }
 
   const challenge = new RotationProofChallenge({
-    sequenceNumber: BigInt(accountInfo.sequence_number),
+    // The proof must be over the sequence number that the transaction will execute with
+    sequenceNumber: BigInt(options?.accountSequenceNumber ?? accountInfo.sequence_number),
     originator: fromAccount.accountAddress,
     currentAuthKey: AccountAddress.from(accountInfo.authentication_key),
     newPublicKey: newAccount.publicKey,
@@ -1264,7 +1259,7 @@ export async function getAccountsForPublicKey(args: {
   for (const authKeyAccountAddressPair of authKeyAccountAddressPairs) {
     // Skip if the account address is already in the result.
     // This can happen in the rare edge case where the default account has been rotated but has been rotated back to the original auth key.
-    if (result.find((r) => r.accountAddress === authKeyAccountAddressPair.accountAddress)) {
+    if (result.find((r) => r.accountAddress.equals(authKeyAccountAddressPair.accountAddress))) {
       continue;
     }
     // Get the public key for the auth key using the map we created earlier.

@@ -385,6 +385,51 @@ describe("internal/account — indexer queries", () => {
       expect(body.variables.where_condition.asset_type._in).toContain(APTOS_COIN);
     });
 
+    it("adds the coin and the paired fungible asset balances", async () => {
+      const mock = createMockClient();
+      mock.enqueue({
+        data: {
+          data: {
+            current_fungible_asset_balances: [
+              { asset_type: "0x1::aptos_coin::AptosCoin", amount: 77 },
+              { asset_type: AccountAddress.A.toStringLong(), amount: 23 },
+            ],
+          },
+        },
+      });
+
+      expect(
+        await getAccountCoinAmount({ aptosConfig: mock.config, accountAddress: ACCOUNT, coinType: APTOS_COIN }),
+      ).toBe(100);
+    });
+
+    it("finds the paired fungible asset of a coin type whose address has leading zeros", async () => {
+      const assetTypes = async (coinType: `0x${string}::${string}::${string}`) => {
+        const mock = createMockClient();
+        mock.enqueue({ data: { data: { current_fungible_asset_balances: [] } } });
+        await getAccountCoinAmount({ aptosConfig: mock.config, accountAddress: ACCOUNT, coinType });
+        return (mock.requests[0].body as any).variables.where_condition.asset_type._in as string[];
+      };
+      const address = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+      const padded = await assetTypes(`0x${address}::coin::T`);
+      const short = await assetTypes(`0x${address.slice(1)}::coin::T`);
+      const fa = (types: string[]) => types.filter((t) => !t.includes("::"));
+      expect(fa(padded)).toHaveLength(1);
+      expect(fa(padded)).toEqual(fa(short));
+    });
+
+    it("includes the APT coin balance when given the APT metadata address", async () => {
+      const mock = createMockClient();
+      mock.enqueue({ data: { data: { current_fungible_asset_balances: [] } } });
+      await getAccountCoinAmount({
+        aptosConfig: mock.config,
+        accountAddress: ACCOUNT,
+        faMetadataAddress: AccountAddress.A.toStringLong(),
+      });
+      const types = (mock.requests[0].body as any).variables.where_condition.asset_type._in;
+      expect(types).toEqual(expect.arrayContaining([APTOS_COIN, AccountAddress.A.toStringLong()]));
+    });
+
     it("returns 0 when no balance rows are returned", async () => {
       const mock = createMockClient();
       mock.enqueue({ data: { data: { current_fungible_asset_balances: [] } } });

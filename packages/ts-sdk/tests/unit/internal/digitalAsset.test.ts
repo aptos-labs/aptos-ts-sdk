@@ -118,6 +118,14 @@ describe("internal/digitalAsset — indexer queries (mocked)", () => {
       expect(body.variables.where_condition.token_standard).toEqual({ _eq: "v1" });
     });
 
+    it("does not modify the caller's filter", async () => {
+      const mock = createMockClient();
+      mock.enqueue({ data: { data: { current_collections_v2: [] } } });
+      const where = { collection_name: { _eq: "x" } };
+      await getCollectionData({ aptosConfig: mock.config, options: { where, tokenStandard: "v1" } });
+      expect(where).toEqual({ collection_name: { _eq: "x" } });
+    });
+
     it("returns the first current_collections_v2 element", async () => {
       const mock = createMockClient();
       const row = { collection_id: COLLECTION, name: "My NFTs" };

@@ -285,6 +285,20 @@ describe("api/Account", () => {
     );
   });
 
+  it("getAccountCoinAmount reads the APT coin balance for the APT metadata address if the paired coin lookup fails", async () => {
+    mockedView.mockRejectedValueOnce(new Error("lookup failed")).mockResolvedValueOnce(["9"] as never);
+    const node = new Account(new AptosConfig({ network: Network.CUSTOM, fullnode: "https://node-c.example/v1" }));
+    expect(await node.getAccountCoinAmount({ accountAddress: ADDR, faMetadataAddress: "0xa" })).toBe(9);
+    expect(mockedView).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          function: "0x1::coin::balance",
+          typeArguments: ["0x1::aptos_coin::AptosCoin"],
+        }),
+      }),
+    );
+  });
+
   it("getAccountCoinAmount does not reuse another node's paired coin lookup", async () => {
     const pairedCoin = [
       {

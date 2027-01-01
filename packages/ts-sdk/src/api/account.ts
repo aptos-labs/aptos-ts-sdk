@@ -856,7 +856,7 @@ export class Account {
     } else if (coinType === undefined && faMetadataAddress !== undefined) {
       const addr = AccountAddress.from(faMetadataAddress);
       faAddress = addr.toStringLong();
-      if (addr === AccountAddress.A) {
+      if (addr.equals(AccountAddress.A)) {
         coinAssetType = APTOS_COIN;
       }
       // The paired CoinType should be populated outside of this function in another
