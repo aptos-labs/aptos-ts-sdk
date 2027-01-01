@@ -84,7 +84,13 @@ import {
   ScriptFunctionArgumentTypes,
   SimpleEntryFunctionArgumentTypes,
 } from "../types.js";
-import { convertArgument, fetchEntryFunctionAbi, fetchViewFunctionAbi, standardizeTypeTags } from "./remoteAbi.js";
+import {
+  convertArgument,
+  encodeStructArguments,
+  fetchEntryFunctionAbi,
+  fetchViewFunctionAbi,
+  standardizeTypeTags,
+} from "./remoteAbi.js";
 import { parseScriptAbi } from "./scriptAbi.js";
 import { endpointCacheKey, memoizeAsync } from "../../utils/memoize.js";
 import { isScriptDataInput } from "./helpers.js";
@@ -179,8 +185,16 @@ export async function generateTransactionPayload(
     fetch: fetchEntryFunctionAbi,
   });
 
+  const functionArguments = await encodeStructArguments(
+    args.function,
+    functionAbi,
+    args.functionArguments,
+    standardizeTypeTags(args.typeArguments),
+    args.aptosConfig,
+  );
+
   // Fill in the ABI
-  return generateTransactionPayloadWithABI({ ...args, abi: functionAbi });
+  return generateTransactionPayloadWithABI({ ...args, functionArguments, abi: functionAbi });
 }
 
 /**
@@ -299,8 +313,16 @@ export async function generateViewFunctionPayload(args: InputViewFunctionDataWit
     fetch: fetchViewFunctionAbi,
   });
 
+  const functionArguments = await encodeStructArguments(
+    args.function,
+    functionAbi,
+    args.functionArguments,
+    standardizeTypeTags(args.typeArguments),
+    args.aptosConfig,
+  );
+
   // Fill in the ABI
-  return generateViewFunctionPayloadWithABI({ abi: functionAbi, ...args });
+  return generateViewFunctionPayloadWithABI({ ...args, functionArguments, abi: functionAbi });
 }
 
 /**

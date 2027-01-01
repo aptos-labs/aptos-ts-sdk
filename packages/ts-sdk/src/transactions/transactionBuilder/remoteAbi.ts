@@ -158,6 +158,11 @@ function extractReferencedStructModules(module: MoveModule): Set<string> {
     for (const field of struct.fields) {
       parseTypeForStructs(field.type);
     }
+    for (const variant of struct.variants ?? []) {
+      for (const field of variant.fields) {
+        parseTypeForStructs(field.type);
+      }
+    }
   }
 
   // Extract from function parameters and return types
@@ -516,6 +521,51 @@ export async function convertArgumentWithABI(
     aptosConfig,
     "exposed_functions" in functionAbiOrModuleAbi ? functionAbiOrModuleAbi : undefined,
     options,
+  );
+}
+
+/** Whether the argument is, or is an array that contains, a plain object that is not BCS encoded yet. */
+function containsPlainObject(arg: unknown): boolean {
+  if (Array.isArray(arg)) return arg.some(containsPlainObject);
+  return (
+    typeof arg === "object" &&
+    arg !== null &&
+    !isUint8Array(arg) &&
+    !isArrayBuffer(arg) &&
+    !isEncodedEntryFunctionArgument(arg as EntryFunctionArgumentTypes)
+  );
+}
+
+/**
+ * Encodes the arguments that hold struct or enum values as plain objects, which needs the ABI of the modules that
+ * define them. All other arguments are returned unchanged, for the synchronous conversion.
+ *
+ * @param functionName - The name of the function the arguments are for, used in error messages.
+ * @param functionAbi - The ABI of the function.
+ * @param functionArguments - The arguments passed by the caller.
+ * @param genericTypeParams - The concrete type arguments of the function call.
+ * @param aptosConfig - Aptos configuration for fetching module ABIs.
+ * @group Implementation
+ * @category Transactions
+ */
+export async function encodeStructArguments<
+  T extends Array<EntryFunctionArgumentTypes | SimpleEntryFunctionArgumentTypes> | undefined,
+>(
+  functionName: string,
+  functionAbi: FunctionABI,
+  functionArguments: T,
+  genericTypeParams: Array<TypeTag>,
+  aptosConfig: AptosConfig,
+): Promise<T | Array<EntryFunctionArgumentTypes | SimpleEntryFunctionArgumentTypes>> {
+  if (functionArguments === undefined || !functionArguments.some(containsPlainObject)) {
+    return functionArguments;
+  }
+  return Promise.all(
+    functionArguments.map((arg, i) =>
+      containsPlainObject(arg)
+        ? convertArgumentWithABI(functionName, functionAbi, arg, i, genericTypeParams, aptosConfig)
+        : arg,
+    ),
   );
 }
 

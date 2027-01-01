@@ -45,7 +45,7 @@ import {
 import { parseTypeTag } from "../typeTag/parser.js";
 import { AptosConfig } from "../../api/aptosConfig.js";
 import { getModule } from "../../internal/account.js";
-import { MoveModuleBytecode } from "../../types/index.js";
+import { MoveModuleBytecode, MoveStructVariant } from "../../types/index.js";
 import {
   Bool,
   U8,
@@ -62,7 +62,7 @@ import {
   I256,
 } from "../../bcs/serializable/movePrimitives.js";
 import { MoveString, MoveOption } from "../../bcs/serializable/moveStructs.js";
-import { isError } from "../../utils/typeChecks.js";
+import { isError, isUint8Array } from "../../utils/typeChecks.js";
 import { parseIntegerString } from "./helpers.js";
 
 /**
@@ -446,7 +446,12 @@ export class StructEnumArgumentParser {
       );
     }
 
-    // For enums, fields array represents variants
+    // The fullnode returns variants separately, with a name and type for each field
+    if (enumDef.variants !== undefined && enumDef.variants.length > 0) {
+      return this.encodeEnumVariant(structTag, enumDef.variants, variantName, variantFields, depth);
+    }
+
+    // Fallback for ABIs without `variants`, where each entry of `fields` is a variant with a single type
     // Find variant index by name
     const variantIndex = enumDef.fields.findIndex((f) => f.name === variantName);
 
@@ -462,10 +467,8 @@ export class StructEnumArgumentParser {
     // Encode variant index as ULEB128
     serializer.serializeU32AsUleb128(variantIndex);
 
-    // Note: For enum variants with fields, the field information is in the variant's type string
+    // This ABI shape has no field metadata, only one type string per variant
     // E.g., for "Some" variant of Option<T>, the type might be "T"
-    // However, the REST API may not provide complete field metadata for enum variants
-    // We need to handle the variantFields based on the type string
 
     const variantDef = enumDef.fields[variantIndex];
     // Substitute generic type parameters for the variant payload type so that
@@ -504,10 +507,8 @@ export class StructEnumArgumentParser {
           }
         }
 
-        // Note: The REST API doesn't provide individual field type information for enum variants.
+        // Note: This ABI shape doesn't provide individual field types.
         // For multi-field variants, we use the variant's type for all fields (limitation).
-        // This may not work for variants with fields of different types.
-        // TODO: Use bytecode parsing to get exact field types when available
       }
 
       // Encode each field in order
@@ -523,6 +524,68 @@ export class StructEnumArgumentParser {
       serializer.serializeFixedBytes(encoded);
     }
 
+    return new MoveEnumArgument(serializer.toUint8Array());
+  }
+
+  /**
+   * Encodes one enum variant using the field names and types from the ABI.
+   *
+   * Fields are given by name, or by position as `{"0": a, "1": b}`. The value of a variant with a single field can
+   * also be given directly if it is not an object, and a variant without fields accepts `{}`, `null` or `undefined`.
+   */
+  private async encodeEnumVariant(
+    structTag: TypeTagStruct,
+    variants: Array<MoveStructVariant>,
+    variantName: string,
+    value: any,
+    depth: number,
+  ): Promise<MoveEnumArgument> {
+    const enumName = structTag.value.name.identifier;
+    const variantIndex = variants.findIndex((v) => v.name === variantName);
+    if (variantIndex === -1) {
+      throw new Error(
+        `Variant '${variantName}' not found in enum ${enumName}. Available variants: ${variants.map((v) => v.name).join(", ")}`,
+      );
+    }
+    const { fields } = variants[variantIndex];
+    const isFieldObject =
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      !isUint8Array(value) &&
+      !(value instanceof AccountAddress);
+
+    let fieldValues: any[];
+    if (isFieldObject) {
+      const keys = Object.keys(value);
+      const isNamed = fields.every((field) => Object.hasOwn(value, field.name));
+      const isPositional = !isNamed && fields.every((_, i) => Object.hasOwn(value, String(i)));
+      if ((!isNamed && !isPositional) || keys.length !== fields.length) {
+        throw new Error(
+          `Variant '${variantName}' of enum ${enumName} expects fields [${fields.map((f) => f.name).join(", ")}], got [${keys.join(", ")}]`,
+        );
+      }
+      fieldValues = fields.map((field, i) => value[isNamed ? field.name : String(i)]);
+    } else if (value === undefined || value === null) {
+      fieldValues = [];
+    } else {
+      fieldValues = [value];
+    }
+    if (fieldValues.length !== fields.length) {
+      throw new Error(
+        `Variant '${variantName}' of enum ${enumName} expects ${fields.length} field(s) [${fields.map((f) => f.name).join(", ")}], got ${fieldValues.length}`,
+      );
+    }
+
+    const serializer = new Serializer();
+    serializer.serializeU32AsUleb128(variantIndex);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (fieldValues[i] === undefined) {
+        throw new Error(`Missing field '${fields[i].name}' for variant '${variantName}' of enum ${enumName}`);
+      }
+      const fieldType = this.substituteTypeParams(this.parseTypeString(fields[i].type), structTag);
+      serializer.serializeFixedBytes(await this.encodeValueByType(fieldType, fieldValues[i], depth + 1));
+    }
     return new MoveEnumArgument(serializer.toUint8Array());
   }
 
@@ -789,18 +852,16 @@ export class StructEnumArgumentParser {
       if (keys.length === 1) {
         // Might be an enum variant
         // Try to fetch the struct and check is_enum flag
+        let isEnum = false;
         try {
           const module = await this.fetchModule(structTag.value.address, structTag.value.moduleName.identifier);
-          if (module.abi) {
-            const structDef = module.abi.structs.find((s) => s.name === structTag.value.name.identifier);
-            if (structDef?.is_enum) {
-              const result = await this.encodeEnumArgument(structTag, value, depth);
-              return result.bcsToBytes();
-            }
-          }
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (_e) {
+          isEnum = module.abi?.structs.find((s) => s.name === structTag.value.name.identifier)?.is_enum ?? false;
+        } catch {
           // If we can't determine, treat as struct
+        }
+        if (isEnum) {
+          const result = await this.encodeEnumArgument(structTag, value, depth);
+          return result.bcsToBytes();
         }
       }
     }

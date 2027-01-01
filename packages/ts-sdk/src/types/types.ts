@@ -1705,6 +1705,17 @@ export type MoveModule = {
 };
 
 /**
+ * A variant of a Move enum
+ */
+export type MoveStructVariant = {
+  name: string;
+  /**
+   * Fields of the variant, in declaration order. Positional fields are named "0", "1", ...
+   */
+  fields: Array<MoveStructField>;
+};
+
+/**
  * A move struct
  */
 export type MoveStruct = {
@@ -1733,9 +1744,13 @@ export type MoveStruct = {
    */
   generic_type_params: Array<MoveFunctionGenericTypeParam>;
   /**
-   * Fields associated with the struct
+   * Fields associated with the struct. Empty for enums, see `variants`.
    */
   fields: Array<MoveStructField>;
+  /**
+   * Variants of the enum, in declaration order. Only returned for enums.
+   */
+  variants?: Array<MoveStructVariant>;
 };
 
 /**

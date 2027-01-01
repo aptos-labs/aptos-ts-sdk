@@ -171,8 +171,8 @@ The REST API's `MoveModule` type provides `structs: Array<MoveStruct>` with fiel
 - ✅ Can encode directly from ABI
 
 **For Enums:**
-- ⚠️ The `fields` array represents variants, not fields
-- ⚠️ Each variant's fields may need bytecode inspection
+- The fullnode returns a `variants` array with each variant's name, field names and field types; `fields` is empty
+- ABIs without `variants` are still accepted, with one entry in `fields` per variant and a single type for its fields
 - ⚠️ Variant ordering critical for correct encoding
 
 ### 2. Bytecode Deserialization

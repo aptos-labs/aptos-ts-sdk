@@ -63,7 +63,17 @@ export type SimpleEntryFunctionArgumentTypes =
   | undefined // To support optional empty
   | Uint8Array
   | ArrayBuffer
-  | Array<SimpleEntryFunctionArgumentTypes | EntryFunctionArgumentTypes>;
+  | Array<SimpleEntryFunctionArgumentTypes | EntryFunctionArgumentTypes>
+  | StructOrEnumArgumentInput;
+
+/**
+ * A Move struct given as `{ field: value }`, or a Move enum given as `{ Variant: { field: value } }`.
+ * @group Implementation
+ * @category Transactions
+ */
+export type StructOrEnumArgumentInput = {
+  [fieldOrVariant: string]: SimpleEntryFunctionArgumentTypes | EntryFunctionArgumentTypes;
+};
 
 /**
  * Entry function arguments for building a raw transaction using BCS serialized arguments.

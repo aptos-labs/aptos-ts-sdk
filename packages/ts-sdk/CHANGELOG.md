@@ -8,6 +8,7 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 
 - Add FIPS 204 ML-DSA-44 TypeScript examples (`ml_dsa_44_account`, `ml_dsa_44_transactions`, `ml_dsa_44_multisig`, `ml_dsa_44_multikey_size_limit`, `rotate_ml_dsa_44_key`, `rotate_ml_dsa_44_multikey`) demonstrating `@aptos-labs/ts-sdk/ml-dsa-44` SingleKey, MultiKey, AIP-80 encoding, SLIP-0010 HD derivation, hedged signing, simulation, key rotation, and on-chain multisig workflows.
 - Add `ClientConfig.requestTimeoutMs`, and pass an abort `signal` to clients in `ClientRequest`. The default `@aptos-labs/aptos-client` does not use the signal yet: the SDK stops waiting at the timeout, but the abandoned request stays open in the background. Custom clients should forward `signal`, e.g. to `fetch`.
+- Accept structs and enums as plain objects in the arguments of entry and view functions whose ABI the SDK fetches, e.g. `transaction.build.simple` (`{ field: value }` or `{ Variant: { field: value } }`). Previously this required the async `checkOrConvertArgumentWithABI`. Add the `StructOrEnumArgumentInput` and `MoveStructVariant` types and `MoveStruct.variants`.
 
 ## Changed
 
@@ -21,6 +22,7 @@ All notable changes to the Aptos TypeScript SDK will be captured in this file. T
 - `waitForTransaction` now honours `timeoutSecs`: it also bounds each request and delay, time spent in requests counts towards it, delays between lookups grow to at most 2 seconds, and the transaction is looked up once more at the deadline (for at most 2 seconds). Previously a hung request blocked it forever, and a transaction committed during the last delay was reported as timed out.
 - `getBlockByVersion` and `getBlockByHeight` with `withTransactions` no longer miss the block's last transaction when it is the only one on the last page.
 - `waitForIndexer` no longer throws a `TypeError` while the requested processor has no status row yet; it keeps waiting.
+- Encode enum arguments with the `variants` that fullnodes return in module ABIs, so that every variant is found and each field is encoded with its own type. Previously all enums on a real network were rejected with "Variant not found". ABIs that list variants in `fields` are still accepted.
 
 # 8.1.0 (2026-12-25)
 
